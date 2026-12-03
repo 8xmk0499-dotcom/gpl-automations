@@ -1,6 +1,12 @@
 import { notFound } from 'next/navigation';
+import {
+  MonotypeConfig,
+  MonotypePageResult,
+  MonotypeSummary,
+} from '@/automations/monotype-page-analysis';
 import { getAutomationById, listAutomationsPublic } from '@/automations/registry';
 import { SslDomainConfig } from '@/automations/ssl-domain-expiry';
+import { MonotypeWorkspace } from '@/components/MonotypeWorkspace';
 import { ProtectedShell } from '@/components/ProtectedShell';
 import { SslDomainWorkspace } from '@/components/SslDomainWorkspace';
 import { isAuthEnabled, isRequestAuthenticated } from '@/lib/auth';
@@ -36,7 +42,7 @@ export default async function AutomationPage({
   const authenticated = await isRequestAuthenticated();
 
   let reports: SavedReportMeta[] = [];
-  let initialLatestReport: SavedAutomationReport<PageCheckResult, ReportSummary> | null = null;
+  let initialLatestReport: SavedAutomationReport<unknown, Record<string, unknown>> | null = null;
   let urls: string[] = [];
   let isDefaultConfig = true;
 
@@ -44,18 +50,18 @@ export default async function AutomationPage({
     reports = await listAutomationReports(automation.id, 100);
     const targetRunId = runId || reports[0]?.runId;
     if (targetRunId) {
-      initialLatestReport = await getAutomationReport<PageCheckResult, ReportSummary>(
+      initialLatestReport = await getAutomationReport<unknown, Record<string, unknown>>(
         automation.id,
         targetRunId
       );
     }
 
-    const savedCfg = await loadAutomationConfig<SslDomainConfig>(automation.id);
+    const savedCfg = await loadAutomationConfig<SslDomainConfig | MonotypeConfig>(automation.id);
     if (savedCfg && Array.isArray(savedCfg.urls)) {
       urls = savedCfg.urls;
       isDefaultConfig = false;
     } else {
-      const defCfg = (await automation.getDefaultConfig()) as SslDomainConfig;
+      const defCfg = (await automation.getDefaultConfig()) as SslDomainConfig | MonotypeConfig;
       urls = defCfg.urls;
       isDefaultConfig = true;
     }
@@ -68,14 +74,32 @@ export default async function AutomationPage({
       authEnabled={authEnabled}
       initiallyAuthenticated={authenticated}
     >
-      <SslDomainWorkspace
-        initialReports={reports}
-        initialLatestReport={initialLatestReport}
-        initialUrls={urls}
-        initialIsDefaultConfig={isDefaultConfig}
-        initialStorageMode={storageMode}
-        requestedRunId={runId}
-      />
+      {automation.id === 'monotype-page-analysis' ? (
+        <MonotypeWorkspace
+          initialReports={reports}
+          initialLatestReport={
+            initialLatestReport as SavedAutomationReport<
+              MonotypePageResult,
+              MonotypeSummary
+            > | null
+          }
+          initialUrls={urls}
+          initialIsDefaultConfig={isDefaultConfig}
+          initialStorageMode={storageMode}
+          requestedRunId={runId}
+        />
+      ) : (
+        <SslDomainWorkspace
+          initialReports={reports}
+          initialLatestReport={
+            initialLatestReport as SavedAutomationReport<PageCheckResult, ReportSummary> | null
+          }
+          initialUrls={urls}
+          initialIsDefaultConfig={isDefaultConfig}
+          initialStorageMode={storageMode}
+          requestedRunId={runId}
+        />
+      )}
     </ProtectedShell>
   );
 }
