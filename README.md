@@ -12,6 +12,9 @@ A cloud-ready automation dashboard for **Godrej Properties (GPL)** designed for 
 - **Built-in Automation — SSL & Domain Expiry Monitor (`ssl-domain-expiry`)**:
   - Audits SSL Certificate Expiry (via Node TLS handshake) and Domain Registration Expiry (via RDAP with WHOIS fallback) across all configured property URLs.
   - Edit, paste, or import target URLs directly from the dashboard.
+- **Built-in Automation — LP Monotype & Page Analysis (`monotype-page-analysis`)**:
+  - Audits GPL landing pages using headless Chromium (`playwright-core` + `@sparticuz/chromium` on Vercel) with cache-busting (`?busted=`), HTTP 200 availability, password protection checks, and strict Monotype GI Sans typography validation.
+  - Generates isolated 5-column Excel (`.xlsx`), responsive HTML, CSV, and JSON reports.
 
 ---
 

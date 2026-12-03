@@ -2,6 +2,9 @@
   "name": "gpl-automations",
   "version": "2.0.0",
   "description": "GPL Automations — Extensible cloud automation dashboard for Vercel with isolated, timestamped reporting per automation.",
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "dev": "node ./node_modules/next/dist/bin/next dev",
     "build": "node ./node_modules/next/dist/bin/next build",
@@ -14,10 +17,12 @@
     "report:open": "node -e \"const { exec } = require('child_process'); exec('start reports/ssl-domain-expiry-report.html');\""
   },
   "dependencies": {
+    "@sparticuz/chromium": "^158.0.0",
     "@vercel/blob": "^2.3.1",
     "exceljs": "^4.4.0",
     "lucide-react": "^0.577.0",
     "next": "^15.5.12",
+    "playwright-core": "^1.65.2",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",
     "tldts": "^6.1.86"
