@@ -7,6 +7,7 @@ import {
   saveAutomationReport,
 } from '@/lib/storage/report-store';
 
+export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
