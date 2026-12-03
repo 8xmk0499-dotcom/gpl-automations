@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ShieldCheck,
   Play,
   ArrowRight,
   FileArchive,
@@ -20,6 +19,7 @@ import {
   SavedReportMeta,
   StorageMode,
 } from '../lib/automations/types';
+import { AutomationIcon } from './AutomationIcon';
 import { StorageNoticeBanner } from './StorageBanner';
 
 export interface DashboardAutomationCardData extends AutomationPublicInfo {
@@ -56,8 +56,8 @@ export function DashboardClient({
     setRunProgress('Loading saved configuration...');
 
     try {
-      if (automationId === 'ssl-domain-expiry') {
-        const cfgRes = await fetch('/api/automations/ssl-domain-expiry/config', {
+      if (automationId === 'ssl-domain-expiry' || automationId === 'monotype-page-analysis') {
+        const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
           cache: 'no-store',
         });
         if (!cfgRes.ok) throw new Error('Failed to load target URLs');
@@ -65,7 +65,7 @@ export function DashboardClient({
         const urls = cfgData.config.urls;
 
         const startedAt = new Date().toISOString();
-        const batchSize = 15;
+        const batchSize = automationId === 'monotype-page-analysis' ? 4 : 15;
         const collected = [];
 
         for (let i = 0; i < urls.length; i += batchSize) {
@@ -74,27 +74,37 @@ export function DashboardClient({
           const endSrNo = Math.min(urls.length, i + batch.length);
           setRunProgress(`Checking ${startSrNo}–${endSrNo} of ${urls.length} URLs...`);
 
-          const batchRes = await fetch('/api/automations/ssl-domain-expiry/run-batch', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ urls: batch, startSrNo, clearCache: i === 0 }),
-          });
+          const batchRes = await fetch(
+            `/api/automations/${encodeURIComponent(automationId)}/run-batch`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(
+                automationId === 'ssl-domain-expiry'
+                  ? { urls: batch, startSrNo, clearCache: i === 0 }
+                  : { urls: batch, startSrNo }
+              ),
+            }
+          );
           if (!batchRes.ok) throw new Error(`Batch ${startSrNo}-${endSrNo} failed`);
           const batchJson = (await batchRes.json()) as { results: unknown[] };
           collected.push(...batchJson.results);
         }
 
         setRunProgress('Saving timestamped report...');
-        const finalRes = await fetch('/api/automations/ssl-domain-expiry/finalize', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            results: collected,
-            startedAt,
-            urlsUsed: urls,
-            triggeredBy: 'dashboard',
-          }),
-        });
+        const finalRes = await fetch(
+          `/api/automations/${encodeURIComponent(automationId)}/finalize`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              results: collected,
+              startedAt,
+              urlsUsed: urls,
+              triggeredBy: 'dashboard',
+            }),
+          }
+        );
         if (!finalRes.ok) throw new Error('Failed to save final report');
         const finalJson = (await finalRes.json()) as { report: SavedReportMeta };
 
@@ -224,7 +234,7 @@ export function DashboardClient({
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
                       <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#e8f3ed] text-[#0f5132]">
-                        <ShieldCheck className="h-5 w-5" />
+                        <AutomationIcon icon={auto.icon} className="h-5 w-5" />
                       </div>
                       <div>
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#0f5132]">

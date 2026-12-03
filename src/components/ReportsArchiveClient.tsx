@@ -10,13 +10,13 @@ import {
   ExternalLink,
   Trash2,
   Lock,
-  ShieldCheck,
 } from 'lucide-react';
 import {
   AutomationPublicInfo,
   SavedReportMeta,
   StorageMode,
 } from '../lib/automations/types';
+import { AutomationIcon } from './AutomationIcon';
 import { StorageNoticeBanner } from './StorageBanner';
 
 interface ReportsArchiveClientProps {
@@ -87,7 +87,7 @@ export function ReportsArchiveClient({
                     : 'border border-[#d6e2dc] bg-[#f8fbf9] text-[#243b2f] hover:bg-[#ebf3ee]'
                 }`}
               >
-                <ShieldCheck className="h-4 w-4" />
+                <AutomationIcon icon={auto.icon} className="h-4 w-4" />
                 <span>{auto.name}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${

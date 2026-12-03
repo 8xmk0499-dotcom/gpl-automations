@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
-  ShieldCheck,
   FileArchive,
   Menu,
   X,
@@ -14,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AutomationPublicInfo, StorageMode } from '../lib/automations/types';
+import { AutomationIcon } from './AutomationIcon';
 import { StorageBadge } from './StorageBanner';
 
 interface AppShellProps {
@@ -117,7 +117,7 @@ export function AppShell({
                         : 'text-[#243b2f] hover:bg-[#ebf3ee]'
                     }`}
                   >
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
+                    <AutomationIcon icon={auto.icon} className="h-4 w-4 shrink-0" />
                     <span className="truncate">{auto.shortName}</span>
                   </Link>
                 );
