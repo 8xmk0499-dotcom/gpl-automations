@@ -1,0 +1,36 @@
+{
+  "name": "gpl-automations",
+  "version": "2.0.0",
+  "description": "GPL Automations — Extensible cloud automation dashboard for Vercel with isolated, timestamped reporting per automation.",
+  "scripts": {
+    "dev": "node ./node_modules/next/dist/bin/next dev",
+    "build": "node ./node_modules/next/dist/bin/next build",
+    "start": "node ./node_modules/next/dist/bin/next start",
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "discover": "ts-node -P tsconfig.playwright.json src/discover-urls.ts",
+    "report:check": "playwright test tests/ssl-domain-expiry.spec.ts",
+    "report:open": "node -e \"const { exec } = require('child_process'); exec('start reports/ssl-domain-expiry-report.html');\""
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.3.1",
+    "exceljs": "^4.4.0",
+    "lucide-react": "^0.577.0",
+    "next": "^15.5.12",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "tldts": "^6.1.86"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "@tailwindcss/postcss": "^4.2.2",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "postcss": "^8.5.8",
+    "tailwindcss": "^4.2.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  }
+}
