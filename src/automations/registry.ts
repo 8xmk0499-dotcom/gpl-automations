@@ -1,4 +1,5 @@
 import { AutomationDefinition, AutomationPublicInfo } from '../lib/automations/types';
+import { monotypePageAnalysisAutomation } from './monotype-page-analysis';
 import { sslDomainExpiryAutomation } from './ssl-domain-expiry';
 
 /**
@@ -15,6 +16,7 @@ import { sslDomainExpiryAutomation } from './ssl-domain-expiry';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const REGISTERED_AUTOMATIONS: Array<AutomationDefinition<any, any, any>> = [
   sslDomainExpiryAutomation,
+  monotypePageAnalysisAutomation,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
