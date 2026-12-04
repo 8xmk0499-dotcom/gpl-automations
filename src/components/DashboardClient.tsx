@@ -56,16 +56,28 @@ export function DashboardClient({
     setRunProgress('Loading saved configuration...');
 
     try {
-      if (automationId === 'ssl-domain-expiry' || automationId === 'monotype-page-analysis') {
+      if (
+        automationId === 'ssl-domain-expiry' ||
+        automationId === 'monotype-page-analysis' ||
+        automationId === 'landing-page-analysis'
+      ) {
         const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
           cache: 'no-store',
         });
         if (!cfgRes.ok) throw new Error('Failed to load target URLs');
-        const cfgData = (await cfgRes.json()) as { config: { urls: string[] } };
+        const cfgData = (await cfgRes.json()) as {
+          config: { urls: string[]; submitForms?: boolean };
+        };
         const urls = cfgData.config.urls;
+        const submitForms = cfgData.config.submitForms !== false;
 
         const startedAt = new Date().toISOString();
-        const batchSize = automationId === 'monotype-page-analysis' ? 4 : 15;
+        const batchSize =
+          automationId === 'landing-page-analysis'
+            ? 1
+            : automationId === 'monotype-page-analysis'
+            ? 4
+            : 15;
         const collected = [];
 
         for (let i = 0; i < urls.length; i += batchSize) {
@@ -82,6 +94,8 @@ export function DashboardClient({
               body: JSON.stringify(
                 automationId === 'ssl-domain-expiry'
                   ? { urls: batch, startSrNo, clearCache: i === 0 }
+                  : automationId === 'landing-page-analysis'
+                  ? { urls: batch, startSrNo, submitForms }
                   : { urls: batch, startSrNo }
               ),
             }
@@ -97,12 +111,22 @@ export function DashboardClient({
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              results: collected,
-              startedAt,
-              urlsUsed: urls,
-              triggeredBy: 'dashboard',
-            }),
+            body: JSON.stringify(
+              automationId === 'landing-page-analysis'
+                ? {
+                    results: collected,
+                    startedAt,
+                    urlsUsed: urls,
+                    submitForms,
+                    triggeredBy: 'dashboard',
+                  }
+                : {
+                    results: collected,
+                    startedAt,
+                    urlsUsed: urls,
+                    triggeredBy: 'dashboard',
+                  }
+            ),
           }
         );
         if (!finalRes.ok) throw new Error('Failed to save final report');
