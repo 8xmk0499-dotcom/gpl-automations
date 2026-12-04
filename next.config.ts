@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
     '/api/automations/monotype-page-analysis/**/*': [
       './node_modules/@sparticuz/chromium/bin/**/*',
     ],
+    '/api/automations/landing-page-analysis/**/*': [
+      './node_modules/@sparticuz/chromium/bin/**/*',
+    ],
     '/api/automations/[automationId]/run': [
       './node_modules/@sparticuz/chromium/bin/**/*',
     ],
