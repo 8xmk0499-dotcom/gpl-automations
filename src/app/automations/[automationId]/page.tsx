@@ -1,11 +1,17 @@
 import { notFound } from 'next/navigation';
 import {
+  LandingPageAnalysisConfig,
+  LandingPageAnalysisSummary,
+  LandingPageAuditResult,
+} from '@/automations/landing-page-analysis';
+import {
   MonotypeConfig,
   MonotypePageResult,
   MonotypeSummary,
 } from '@/automations/monotype-page-analysis';
 import { getAutomationById, listAutomationsPublic } from '@/automations/registry';
 import { SslDomainConfig } from '@/automations/ssl-domain-expiry';
+import { LandingPageWorkspace } from '@/components/LandingPageWorkspace';
 import { MonotypeWorkspace } from '@/components/MonotypeWorkspace';
 import { ProtectedShell } from '@/components/ProtectedShell';
 import { SslDomainWorkspace } from '@/components/SslDomainWorkspace';
@@ -44,6 +50,7 @@ export default async function AutomationPage({
   let reports: SavedReportMeta[] = [];
   let initialLatestReport: SavedAutomationReport<unknown, Record<string, unknown>> | null = null;
   let urls: string[] = [];
+  let submitForms = true;
   let isDefaultConfig = true;
 
   if (authenticated) {
@@ -56,13 +63,24 @@ export default async function AutomationPage({
       );
     }
 
-    const savedCfg = await loadAutomationConfig<SslDomainConfig | MonotypeConfig>(automation.id);
+    const savedCfg = await loadAutomationConfig<
+      SslDomainConfig | MonotypeConfig | LandingPageAnalysisConfig
+    >(automation.id);
     if (savedCfg && Array.isArray(savedCfg.urls)) {
       urls = savedCfg.urls;
+      if ('submitForms' in savedCfg && typeof savedCfg.submitForms === 'boolean') {
+        submitForms = savedCfg.submitForms;
+      }
       isDefaultConfig = false;
     } else {
-      const defCfg = (await automation.getDefaultConfig()) as SslDomainConfig | MonotypeConfig;
+      const defCfg = (await automation.getDefaultConfig()) as
+        | SslDomainConfig
+        | MonotypeConfig
+        | LandingPageAnalysisConfig;
       urls = defCfg.urls;
+      if ('submitForms' in defCfg && typeof defCfg.submitForms === 'boolean') {
+        submitForms = defCfg.submitForms;
+      }
       isDefaultConfig = true;
     }
   }
@@ -74,7 +92,22 @@ export default async function AutomationPage({
       authEnabled={authEnabled}
       initiallyAuthenticated={authenticated}
     >
-      {automation.id === 'monotype-page-analysis' ? (
+      {automation.id === 'landing-page-analysis' ? (
+        <LandingPageWorkspace
+          initialReports={reports}
+          initialLatestReport={
+            initialLatestReport as SavedAutomationReport<
+              LandingPageAuditResult,
+              LandingPageAnalysisSummary
+            > | null
+          }
+          initialUrls={urls}
+          initialSubmitForms={submitForms}
+          initialIsDefaultConfig={isDefaultConfig}
+          initialStorageMode={storageMode}
+          requestedRunId={runId}
+        />
+      ) : automation.id === 'monotype-page-analysis' ? (
         <MonotypeWorkspace
           initialReports={reports}
           initialLatestReport={
