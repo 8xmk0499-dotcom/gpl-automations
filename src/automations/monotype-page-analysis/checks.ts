@@ -491,7 +491,7 @@ export async function checkMonotypeBatch(
   startSrNo: number = 1,
   options: { concurrency?: number; timeoutMs?: number } = {}
 ): Promise<MonotypePageResult[]> {
-  const concurrency = options.concurrency ?? 3;
+  const concurrency = options.concurrency ?? 1;
   const timeoutMs = options.timeoutMs ?? 22_000;
 
   const browser = await launchMonotypeBrowser();
