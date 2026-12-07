@@ -19,6 +19,8 @@ import {
   SavedReportMeta,
   StorageMode,
 } from '../lib/automations/types';
+import { expandLeadFormTargets } from '../automations/lead-form-submission/targets';
+import type { LeadFormSettings } from '../automations/lead-form-submission/types';
 import { AutomationIcon } from './AutomationIcon';
 import { StorageNoticeBanner } from './StorageBanner';
 
@@ -106,6 +108,90 @@ export function DashboardClient({
               results: collected,
               startedAt,
               targetsUsed: targets,
+              triggeredBy: 'dashboard',
+            }),
+          }
+        );
+        if (!finalRes.ok) throw new Error('Failed to save final report');
+        const finalJson = (await finalRes.json()) as { report: SavedReportMeta };
+
+        setAutomations((prev) =>
+          prev.map((a) =>
+            a.id === automationId
+              ? {
+                  ...a,
+                  reportCount: a.reportCount + 1,
+                  latestReport: finalJson.report,
+                }
+              : a
+          )
+        );
+
+        router.push(
+          `/automations/${automationId}?runId=${encodeURIComponent(finalJson.report.runId)}`
+        );
+      } else if (automationId === 'lead-form-submission') {
+        const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
+          cache: 'no-store',
+        });
+        if (!cfgRes.ok) throw new Error('Failed to load lead form configuration');
+        const cfgData = (await cfgRes.json()) as {
+          config: {
+            urls: string[];
+            settings: LeadFormSettings;
+            testUser: Record<string, unknown>;
+          };
+        };
+        const targets = expandLeadFormTargets(cfgData.config.urls || []);
+        const settings = cfgData.config.settings;
+        const testUser = cfgData.config.testUser;
+        const startedAt = new Date().toISOString();
+        const runSeed = Date.now();
+        const collected: unknown[] = [];
+
+        for (let i = 0; i < targets.length; i++) {
+          const target = targets[i];
+          setRunProgress(`Submitting ${i + 1}/${targets.length}: ${target.url}`);
+          const batchRes = await fetch(
+            `/api/automations/${encodeURIComponent(automationId)}/run-batch`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                targets: [target],
+                testUser,
+                settings,
+                runSeed,
+              }),
+            }
+          );
+          if (!batchRes.ok) {
+            throw new Error(`Target ${i + 1} (${target.url}) failed`);
+          }
+          const batchJson = (await batchRes.json()) as { results: unknown[] };
+          collected.push(...batchJson.results);
+
+          if (i < targets.length - 1 && settings?.betweenUrlDelaySeconds > 0) {
+            setRunProgress(
+              `Completed ${i + 1}/${targets.length}. Waiting ${settings.betweenUrlDelaySeconds}s...`
+            );
+            await new Promise((resolve) =>
+              setTimeout(resolve, settings.betweenUrlDelaySeconds * 1000)
+            );
+          }
+        }
+
+        setRunProgress('Saving timestamped report...');
+        const finalRes = await fetch(
+          `/api/automations/${encodeURIComponent(automationId)}/finalize`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              results: collected,
+              startedAt,
+              urlsUsed: targets.map((t) => t.url),
+              settingsUsed: settings,
               triggeredBy: 'dashboard',
             }),
           }
