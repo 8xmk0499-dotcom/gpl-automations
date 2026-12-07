@@ -12,6 +12,9 @@ const nextConfig: NextConfig = {
     '/api/automations/deployment-sanity-check/**/*': [
       './node_modules/@sparticuz/chromium/bin/**/*',
     ],
+    '/api/automations/lead-form-submission/**/*': [
+      './node_modules/@sparticuz/chromium/bin/**/*',
+    ],
     '/api/automations/[automationId]/run': [
       './node_modules/@sparticuz/chromium/bin/**/*',
     ],
