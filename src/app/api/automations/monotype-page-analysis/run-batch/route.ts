@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
 
     const startSrNo = Number.isFinite(body.startSrNo) ? Math.max(1, Number(body.startSrNo)) : 1;
     const results = await checkMonotypeBatch(urls, startSrNo, {
-      concurrency: 3,
+      concurrency: 1,
       timeoutMs: 22_000,
     });
 
