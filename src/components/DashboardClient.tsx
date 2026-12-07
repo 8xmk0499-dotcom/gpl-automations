@@ -76,7 +76,7 @@ export function DashboardClient({
           automationId === 'landing-page-analysis'
             ? 1
             : automationId === 'monotype-page-analysis'
-            ? 4
+            ? 2
             : 15;
         const collected = [];
 
@@ -100,7 +100,27 @@ export function DashboardClient({
               ),
             }
           );
-          if (!batchRes.ok) throw new Error(`Batch ${startSrNo}-${endSrNo} failed`);
+          if (!batchRes.ok) {
+            if (automationId === 'monotype-page-analysis' && batch.length > 1) {
+              for (let j = 0; j < batch.length; j++) {
+                const singleSrNo = startSrNo + j;
+                setRunProgress(`Retrying ${singleSrNo} of ${urls.length} URLs...`);
+                const singleRes = await fetch(
+                  `/api/automations/${encodeURIComponent(automationId)}/run-batch`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ urls: [batch[j]], startSrNo: singleSrNo }),
+                  }
+                );
+                if (!singleRes.ok) throw new Error(`URL ${singleSrNo} failed`);
+                const singleJson = (await singleRes.json()) as { results: unknown[] };
+                collected.push(...singleJson.results);
+              }
+              continue;
+            }
+            throw new Error(`Batch ${startSrNo}-${endSrNo} failed`);
+          }
           const batchJson = (await batchRes.json()) as { results: unknown[] };
           collected.push(...batchJson.results);
         }
