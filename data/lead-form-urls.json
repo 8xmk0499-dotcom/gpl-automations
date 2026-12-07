@@ -1,0 +1,25 @@
+{
+  "urls": [
+    "https://godrej-vanantarabannerghatta.com",
+    "https://godrej-crown-residences.in",
+    "https://www.godrej-brooklynavenue.com",
+    "https://godrejpropertiesinhyderabad.com",
+    "https://godrejdelhi.in",
+    "https://www.godrejproperties.com/landing-page/mumbai/residential/godrej-varanya-kharghar",
+    "https://www.godrejproperties.com/landing-page/mumbai/residential/godrej-rks",
+    "https://www.godrejproperties.com/landing-page/noida/residential/godrej-majesty-new",
+    "https://www.godrejproperties.com/landing-page/noida/residential/crown-residences-at-godrej-golf-links",
+    "https://www.godrejproperties.com/landing-page/bangalore/residential/godrej-woods",
+    "https://www.godrejproperties.com/landing-page/bangalore/residential/the-legend-is-here-at-bannerghatta",
+    "https://www.godrejproperties.com/landing-page/ahmedabad/residential/godrej-altus",
+    "https://www.godrejproperties.com/landing-page/nagpur/plotted/godrej-nagpur-4",
+    "https://www.godrejproperties.com",
+    "https://www.godrejproperties.com/bengaluru/residential/godrej-vanantara"
+  ],
+  "settings": {
+    "testDoubleSubmitButtonCheck": false,
+    "rotateTestDataPerUrl": true,
+    "rotateEmailOnlyPerUrl": false,
+    "betweenUrlDelaySeconds": 3
+  }
+}
