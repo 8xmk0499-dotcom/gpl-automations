@@ -10,6 +10,11 @@ import {
   LandingPageAuditResult,
 } from '@/automations/landing-page-analysis';
 import {
+  LeadFormConfig,
+  LeadFormResult,
+  LeadFormSummary,
+} from '@/automations/lead-form-submission';
+import {
   MonotypeConfig,
   MonotypePageResult,
   MonotypeSummary,
@@ -18,6 +23,7 @@ import { getAutomationById, listAutomationsPublic } from '@/automations/registry
 import { SslDomainConfig } from '@/automations/ssl-domain-expiry';
 import { DeploymentSanityWorkspace } from '@/components/DeploymentSanityWorkspace';
 import { LandingPageWorkspace } from '@/components/LandingPageWorkspace';
+import { LeadFormWorkspace } from '@/components/LeadFormWorkspace';
 import { MonotypeWorkspace } from '@/components/MonotypeWorkspace';
 import { ProtectedShell } from '@/components/ProtectedShell';
 import { SslDomainWorkspace } from '@/components/SslDomainWorkspace';
@@ -58,6 +64,7 @@ export default async function AutomationPage({
   let urls: string[] = [];
   let submitForms = true;
   let deploymentSanityConfig: DeploymentSanityConfig | null = null;
+  let leadFormConfig: LeadFormConfig | null = null;
   let isDefaultConfig = true;
 
   if (authenticated) {
@@ -71,7 +78,11 @@ export default async function AutomationPage({
     }
 
     const savedCfg = await loadAutomationConfig<
-      SslDomainConfig | MonotypeConfig | LandingPageAnalysisConfig | DeploymentSanityConfig
+      | SslDomainConfig
+      | MonotypeConfig
+      | LandingPageAnalysisConfig
+      | DeploymentSanityConfig
+      | LeadFormConfig
     >(automation.id);
     if (automation.id === 'deployment-sanity-check') {
       if (savedCfg && 'targets' in savedCfg && Array.isArray(savedCfg.targets)) {
@@ -81,6 +92,17 @@ export default async function AutomationPage({
       } else {
         const defCfg = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
         deploymentSanityConfig = defCfg;
+        urls = defCfg.urls;
+        isDefaultConfig = true;
+      }
+    } else if (automation.id === 'lead-form-submission') {
+      if (savedCfg && 'urls' in savedCfg && Array.isArray(savedCfg.urls) && 'settings' in savedCfg) {
+        leadFormConfig = savedCfg as LeadFormConfig;
+        urls = savedCfg.urls;
+        isDefaultConfig = false;
+      } else {
+        const defCfg = (await automation.getDefaultConfig()) as LeadFormConfig;
+        leadFormConfig = defCfg;
         urls = defCfg.urls;
         isDefaultConfig = true;
       }
@@ -106,6 +128,9 @@ export default async function AutomationPage({
   if (automation.id === 'deployment-sanity-check' && !deploymentSanityConfig) {
     deploymentSanityConfig = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
   }
+  if (automation.id === 'lead-form-submission' && !leadFormConfig) {
+    leadFormConfig = (await automation.getDefaultConfig()) as LeadFormConfig;
+  }
 
   return (
     <ProtectedShell
@@ -114,7 +139,18 @@ export default async function AutomationPage({
       authEnabled={authEnabled}
       initiallyAuthenticated={authenticated}
     >
-      {automation.id === 'deployment-sanity-check' && deploymentSanityConfig ? (
+      {automation.id === 'lead-form-submission' && leadFormConfig ? (
+        <LeadFormWorkspace
+          initialReports={reports}
+          initialLatestReport={
+            initialLatestReport as SavedAutomationReport<LeadFormResult, LeadFormSummary> | null
+          }
+          initialConfig={leadFormConfig}
+          initialIsDefaultConfig={isDefaultConfig}
+          initialStorageMode={storageMode}
+          requestedRunId={runId}
+        />
+      ) : automation.id === 'deployment-sanity-check' && deploymentSanityConfig ? (
         <DeploymentSanityWorkspace
           initialReports={reports}
           initialLatestReport={
