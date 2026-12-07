@@ -31,6 +31,12 @@ export function formDataFromPayload(payload: unknown): Record<string, unknown> {
   return formData && typeof formData === 'object' ? (formData as Record<string, unknown>) : {};
 }
 
+export function apiIdFromResponse(responseBody: unknown): string {
+  const first = Array.isArray(responseBody) ? responseBody[0] : responseBody;
+  if (!first || typeof first !== 'object') return '';
+  return text((first as Record<string, unknown>).Id);
+}
+
 export function validateSubmittedPayload(
   requestPayload: unknown,
   testUser: TestUserPayload,

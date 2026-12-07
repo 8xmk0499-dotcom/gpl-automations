@@ -421,3 +421,79 @@ export async function submitLeadForm(form: Locator): Promise<Locator | undefined
   });
   return undefined;
 }
+
+export async function isSubmitStillClickable(submit: Locator | undefined): Promise<boolean> {
+  if (!submit) return false;
+  return Boolean(
+    (await submit.isVisible().catch(() => false)) &&
+      !(await submit.isDisabled().catch(() => true)) &&
+      (await submit
+        .evaluate((node) => {
+          const element = node as HTMLElement;
+          const style = window.getComputedStyle(element);
+          const ariaDisabled = element.getAttribute('aria-disabled') === 'true';
+          const className = typeof element.className === 'string' ? element.className.toLowerCase() : '';
+          return (
+            style.pointerEvents !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.display !== 'none' &&
+            !ariaDisabled &&
+            !/disabled|inactive|loading|processing/.test(className)
+          );
+        })
+        .catch(() => false))
+  );
+}
+
+export async function submitLeadFormFallback(form: Locator): Promise<Locator | undefined> {
+  const submit = await firstClickableSubmit(form);
+  await form
+    .evaluate(() => {
+      const active = document.activeElement as HTMLElement | null;
+      active?.blur();
+    })
+    .catch(() => undefined);
+
+  await form.evaluate((node) => {
+    const root = node as HTMLElement;
+    const formElement = root.matches('form')
+      ? (root as HTMLFormElement)
+      : root.querySelector('form');
+    const submitControl = Array.from(
+      root.querySelectorAll("button, input[type='submit'], a, [role='button']")
+    ).find((button) => {
+      const element = button as HTMLElement;
+      const text = [
+        element.textContent,
+        element.getAttribute('value'),
+        element.getAttribute('aria-label'),
+        element.getAttribute('title'),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return /submit|send|get\s*in\s*touch|contact|enquire|inquire|book|apply|continue/i.test(text);
+    }) as HTMLElement | undefined;
+
+    submitControl?.dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window })
+    );
+    submitControl?.dispatchEvent(
+      new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window })
+    );
+    submitControl?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, view: window })
+    );
+
+    if (formElement) {
+      if (typeof formElement.requestSubmit === 'function') {
+        formElement.requestSubmit();
+      } else {
+        formElement.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }
+    }
+  });
+
+  return submit;
+}
+

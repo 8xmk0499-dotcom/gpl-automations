@@ -247,6 +247,30 @@ export class CtaDetector {
     throw new Error('No lead form entry point found within timeout');
   }
 
+  async detectSticky(timeoutMs = 8_000): Promise<EntryPoint | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const stickyTrigger = await this.findStickyTrigger();
+      if (stickyTrigger) {
+        await stickyTrigger.click({ force: true }).catch(() => undefined);
+        await this.page.waitForTimeout(700);
+        const openedForm = await this.findBestUsableContainer(
+          this.page
+            .locator(stickyOpenedFormSelector)
+            .filter({ has: this.page.locator("input:not([type='hidden']), select, textarea") })
+            .filter({ has: this.page.locator("button, input[type='submit'], a, [role='button']") })
+        );
+        if (openedForm) {
+          return entryPoint('sticky', openedForm, 'Sticky CTA opened a lead form', stickyTrigger);
+        }
+      }
+
+      await this.page.waitForTimeout(500);
+    }
+
+    return undefined;
+  }
+
   private async findBestUsableContainer(candidates: Locator): Promise<Locator | undefined> {
     const count = await candidates.count();
     let best: { locator: Locator; fieldCount: number; score: number } | undefined;
