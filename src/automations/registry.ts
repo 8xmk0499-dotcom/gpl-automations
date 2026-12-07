@@ -1,4 +1,5 @@
 import { AutomationDefinition, AutomationPublicInfo } from '../lib/automations/types';
+import { deploymentSanityCheckAutomation } from './deployment-sanity-check';
 import { landingPageAnalysisAutomation } from './landing-page-analysis';
 import { monotypePageAnalysisAutomation } from './monotype-page-analysis';
 import { sslDomainExpiryAutomation } from './ssl-domain-expiry';
@@ -19,6 +20,7 @@ const REGISTERED_AUTOMATIONS: Array<AutomationDefinition<any, any, any>> = [
   sslDomainExpiryAutomation,
   monotypePageAnalysisAutomation,
   landingPageAnalysisAutomation,
+  deploymentSanityCheckAutomation,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -56,7 +56,79 @@ export function DashboardClient({
     setRunProgress('Loading saved configuration...');
 
     try {
-      if (
+      if (automationId === 'deployment-sanity-check') {
+        const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
+          cache: 'no-store',
+        });
+        if (!cfgRes.ok) throw new Error('Failed to load deployment sanity configuration');
+        const cfgData = (await cfgRes.json()) as {
+          config: {
+            targets: Array<{ id: string; suite: string; name: string; url: string }>;
+            testUser: Record<string, unknown>;
+          };
+        };
+        const targets = cfgData.config.targets || [];
+        const testUser = cfgData.config.testUser;
+        const startedAt = new Date().toISOString();
+        const collected: unknown[] = [];
+
+        for (let i = 0; i < targets.length; i++) {
+          const target = targets[i];
+          const srNo = i + 1;
+          setRunProgress(`Running ${srNo}/${targets.length}: ${target.name}...`);
+
+          const batchRes = await fetch(
+            `/api/automations/${encodeURIComponent(automationId)}/run-batch`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                targets: [target],
+                testUser,
+                startSrNo: srNo,
+              }),
+            }
+          );
+          if (!batchRes.ok) {
+            throw new Error(`Check ${srNo} (${target.name}) failed`);
+          }
+          const batchJson = (await batchRes.json()) as { results: unknown[] };
+          collected.push(...batchJson.results);
+        }
+
+        setRunProgress('Saving timestamped report...');
+        const finalRes = await fetch(
+          `/api/automations/${encodeURIComponent(automationId)}/finalize`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              results: collected,
+              startedAt,
+              targetsUsed: targets,
+              triggeredBy: 'dashboard',
+            }),
+          }
+        );
+        if (!finalRes.ok) throw new Error('Failed to save final report');
+        const finalJson = (await finalRes.json()) as { report: SavedReportMeta };
+
+        setAutomations((prev) =>
+          prev.map((a) =>
+            a.id === automationId
+              ? {
+                  ...a,
+                  reportCount: a.reportCount + 1,
+                  latestReport: finalJson.report,
+                }
+              : a
+          )
+        );
+
+        router.push(
+          `/automations/${automationId}?runId=${encodeURIComponent(finalJson.report.runId)}`
+        );
+      } else if (
         automationId === 'ssl-domain-expiry' ||
         automationId === 'monotype-page-analysis' ||
         automationId === 'landing-page-analysis'

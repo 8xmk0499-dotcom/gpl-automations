@@ -1,5 +1,10 @@
 import { notFound } from 'next/navigation';
 import {
+  DeploymentSanityConfig,
+  DeploymentSanityResult,
+  DeploymentSanitySummary,
+} from '@/automations/deployment-sanity-check';
+import {
   LandingPageAnalysisConfig,
   LandingPageAnalysisSummary,
   LandingPageAuditResult,
@@ -11,6 +16,7 @@ import {
 } from '@/automations/monotype-page-analysis';
 import { getAutomationById, listAutomationsPublic } from '@/automations/registry';
 import { SslDomainConfig } from '@/automations/ssl-domain-expiry';
+import { DeploymentSanityWorkspace } from '@/components/DeploymentSanityWorkspace';
 import { LandingPageWorkspace } from '@/components/LandingPageWorkspace';
 import { MonotypeWorkspace } from '@/components/MonotypeWorkspace';
 import { ProtectedShell } from '@/components/ProtectedShell';
@@ -51,6 +57,7 @@ export default async function AutomationPage({
   let initialLatestReport: SavedAutomationReport<unknown, Record<string, unknown>> | null = null;
   let urls: string[] = [];
   let submitForms = true;
+  let deploymentSanityConfig: DeploymentSanityConfig | null = null;
   let isDefaultConfig = true;
 
   if (authenticated) {
@@ -64,9 +71,20 @@ export default async function AutomationPage({
     }
 
     const savedCfg = await loadAutomationConfig<
-      SslDomainConfig | MonotypeConfig | LandingPageAnalysisConfig
+      SslDomainConfig | MonotypeConfig | LandingPageAnalysisConfig | DeploymentSanityConfig
     >(automation.id);
-    if (savedCfg && Array.isArray(savedCfg.urls)) {
+    if (automation.id === 'deployment-sanity-check') {
+      if (savedCfg && 'targets' in savedCfg && Array.isArray(savedCfg.targets)) {
+        deploymentSanityConfig = savedCfg;
+        urls = savedCfg.urls || savedCfg.targets.map((t) => t.url);
+        isDefaultConfig = false;
+      } else {
+        const defCfg = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
+        deploymentSanityConfig = defCfg;
+        urls = defCfg.urls;
+        isDefaultConfig = true;
+      }
+    } else if (savedCfg && Array.isArray(savedCfg.urls)) {
       urls = savedCfg.urls;
       if ('submitForms' in savedCfg && typeof savedCfg.submitForms === 'boolean') {
         submitForms = savedCfg.submitForms;
@@ -85,6 +103,10 @@ export default async function AutomationPage({
     }
   }
 
+  if (automation.id === 'deployment-sanity-check' && !deploymentSanityConfig) {
+    deploymentSanityConfig = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
+  }
+
   return (
     <ProtectedShell
       automations={automations}
@@ -92,7 +114,21 @@ export default async function AutomationPage({
       authEnabled={authEnabled}
       initiallyAuthenticated={authenticated}
     >
-      {automation.id === 'landing-page-analysis' ? (
+      {automation.id === 'deployment-sanity-check' && deploymentSanityConfig ? (
+        <DeploymentSanityWorkspace
+          initialReports={reports}
+          initialLatestReport={
+            initialLatestReport as SavedAutomationReport<
+              DeploymentSanityResult,
+              DeploymentSanitySummary
+            > | null
+          }
+          initialConfig={deploymentSanityConfig}
+          initialIsDefaultConfig={isDefaultConfig}
+          initialStorageMode={storageMode}
+          requestedRunId={runId}
+        />
+      ) : automation.id === 'landing-page-analysis' ? (
         <LandingPageWorkspace
           initialReports={reports}
           initialLatestReport={
