@@ -1,0 +1,59 @@
+{
+  "targets": [
+    {
+      "id": "homepage-gtm",
+      "suite": "GTM",
+      "name": "Homepage GTM tags",
+      "url": "https://www.godrejproperties.com/"
+    },
+    {
+      "id": "homepage-get-in-touch",
+      "suite": "Forms",
+      "name": "Homepage - Get In Touch",
+      "url": "https://www.godrejproperties.com/",
+      "homepageNavForm": "Get In Touch"
+    },
+    {
+      "id": "homepage-request-callback",
+      "suite": "Forms",
+      "name": "Homepage - Request Callback",
+      "url": "https://www.godrejproperties.com/",
+      "homepageNavForm": "Request Callback"
+    },
+    {
+      "id": "vanantara-page-form",
+      "suite": "Forms",
+      "name": "Vanantara page form",
+      "url": "https://www.godrejproperties.com/bengaluru/residential/godrej-vanantara"
+    },
+    {
+      "id": "blog-impact-of-gmlr-form",
+      "suite": "Forms",
+      "name": "Blog - Impact of GMLR form",
+      "url": "https://www.godrejproperties.com/blog/impact-of-gmlr-borivali-thane-link-road-on-godrej-reserve",
+      "property": "Godrej Reserve"
+    }
+  ],
+  "testUser": {
+    "fullName": "Test User",
+    "email": "test.a@example.com",
+    "phone": "8459281584",
+    "countryCode": "+91",
+    "country": "India",
+    "city": "Mumbai",
+    "message": "Automated test enquiry. Please ignore.",
+    "consent": false,
+    "property": "Godrej Reserve"
+  },
+  "fieldMap": {
+    "fullName": ["name", "full name", "first name", "last name", "txt_firstname", "firstname", "lastname"],
+    "email": ["email", "e-mail", "txt_email"],
+    "phone": ["mobile", "phone", "telephone", "tel", "txt_mobile"],
+    "countryCode": ["country code", "countrycode", "txt_countrycode"],
+    "country": ["country", "txt_country"],
+    "city": ["city", "location"],
+    "message": ["message", "comments", "query"],
+    "consent": ["whatsapp", "consent", "terms", "agree", "updates", "promotions"],
+    "property": ["property", "project", "txt_property", "txt_project", "select_property"]
+  }
+}
