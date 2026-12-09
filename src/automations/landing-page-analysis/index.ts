@@ -116,7 +116,7 @@ export const landingPageAnalysisAutomation: AutomationDefinition<
 > = {
   id: 'landing-page-analysis',
   name: 'Landing Page Analysis',
-  shortName: 'LP Full Audit',
+  shortName: 'LP Go Live Check',
   description:
     'Complete 20-column GPL landing page audit via headless Chromium: cache-busting (?busted=), HTTP 200, password gates, GTM-M7T2KZD & other GTM tags, Salesforce Beacon, Microsoft Clarity, Monotype GI Sans, live form submission + GCLID/IP payload & API response, SEO metadata, and Page Speed.',
   category: 'Landing Page QA',
