@@ -304,8 +304,9 @@ export function DeploymentSanityWorkspace({
               Deployment Sanity Check
             </h1>
             <p className="mt-1 max-w-3xl text-sm text-[#5a6d63]">
-              Runs homepage GTM tag verification and selected live lead form submissions (Get In
-              Touch, Request Callback, Vanantara, and Blog GMLR) via cloud headless Chromium.
+              Runs homepage GTM tag verification, Microsoft Clarity &amp; Salesforce Beacon checks
+              on every tested page, and selected live lead form submissions (Get In Touch, Request
+              Callback, Vanantara, and Blog GMLR) via cloud headless Chromium.
             </p>
           </div>
 
