@@ -39,6 +39,10 @@ export interface DeploymentSanityResult {
   payloadData?: string;
   apiResponseData?: string;
   gtmIds?: string[];
+  clarityStatus?: 'Passed' | 'Failed';
+  clarityDetails?: string;
+  beaconStatus?: 'Passed' | 'Failed';
+  beaconDetails?: string;
   error?: string;
   durationMs: number;
   testedAt: string;
@@ -54,4 +58,8 @@ export interface DeploymentSanitySummary {
   gtmPassed: number;
   formsTotal: number;
   formsPassed: number;
+  clarityTotal?: number;
+  clarityPassed?: number;
+  beaconTotal?: number;
+  beaconPassed?: number;
 }

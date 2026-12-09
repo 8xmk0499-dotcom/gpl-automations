@@ -25,6 +25,8 @@ export function buildDeploymentSanitySummary(
   const skippedChecks = results.filter((r) => r.status === 'skipped').length;
   const gtmRows = results.filter((r) => r.suite === 'GTM');
   const formRows = results.filter((r) => r.suite === 'Forms');
+  const clarityRows = results.filter((r) => r.clarityStatus !== undefined);
+  const beaconRows = results.filter((r) => r.beaconStatus !== undefined);
 
   return {
     generatedAt,
@@ -36,6 +38,10 @@ export function buildDeploymentSanitySummary(
     gtmPassed: gtmRows.filter((r) => r.status === 'passed').length,
     formsTotal: formRows.length,
     formsPassed: formRows.filter((r) => r.status === 'passed').length,
+    clarityTotal: clarityRows.length,
+    clarityPassed: clarityRows.filter((r) => r.clarityStatus === 'Passed').length,
+    beaconTotal: beaconRows.length,
+    beaconPassed: beaconRows.filter((r) => r.beaconStatus === 'Passed').length,
   };
 }
 
@@ -59,8 +65,11 @@ export async function buildDeploymentSanityExcelBuffer(
     { header: 'URL', key: 'url', width: 48 },
     { header: 'Status', key: 'status', width: 14 },
     { header: 'HTTP Status', key: 'httpStatus', width: 14 },
+    { header: 'Microsoft Clarity', key: 'clarityStatus', width: 18 },
+    { header: 'Salesforce Beacon', key: 'beaconStatus', width: 20 },
     { header: 'API Status', key: 'apiStatus', width: 14 },
     { header: 'Thank-You ID', key: 'thankYouId', width: 22 },
+    { header: 'Timestamp', key: 'testedAt', width: 28 },
     { header: 'Details', key: 'details', width: 42 },
     { header: 'Error', key: 'error', width: 40 },
   ];
@@ -87,8 +96,11 @@ export async function buildDeploymentSanityExcelBuffer(
       url: r.url,
       status: r.status.toUpperCase(),
       httpStatus: r.httpStatus ?? '',
+      clarityStatus: r.clarityStatus ?? 'N/A',
+      beaconStatus: r.beaconStatus ?? 'N/A',
       apiStatus: r.apiStatus ?? '',
       thankYouId: r.thankYouId ?? '',
+      testedAt: r.testedAt ?? '',
       details: r.details,
       error: r.error ?? '',
     });
@@ -110,7 +122,7 @@ export async function buildDeploymentSanityExcelBuffer(
         fgColor: { argb: isEven ? 'FFFFFFFF' : 'FFF8FAFC' },
       };
 
-      if (colNumber === 3 || colNumber === 4 || colNumber === 9 || colNumber === 10) {
+      if (colNumber === 3 || colNumber === 4 || colNumber === 12 || colNumber === 13) {
         cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -128,6 +140,17 @@ export async function buildDeploymentSanityExcelBuffer(
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF3C7' } };
         }
       }
+
+      if (colNumber === 7 || colNumber === 8) {
+        const val = colNumber === 7 ? r.clarityStatus : r.beaconStatus;
+        if (val === 'Passed') {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF166534' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
+        } else if (val === 'Failed') {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+        }
+      }
     });
   });
 
@@ -142,7 +165,12 @@ export function buildDeploymentSanityCsvString(results: DeploymentSanityResult[]
     'url',
     'status',
     'http status',
+    'microsoft clarity',
+    'salesforce beacon',
+    'timestamp',
     'details',
+    'clarity details',
+    'beacon details',
     'payload/formData',
     'api response',
     'error',
@@ -157,7 +185,12 @@ export function buildDeploymentSanityCsvString(results: DeploymentSanityResult[]
       row.url,
       row.status,
       row.httpStatus ?? '',
+      row.clarityStatus ?? 'N/A',
+      row.beaconStatus ?? 'N/A',
+      row.testedAt ?? '',
       row.details ?? '',
+      row.clarityDetails ?? '',
+      row.beaconDetails ?? '',
       row.payloadData ?? '',
       row.apiResponseData ?? '',
       row.error ?? '',
@@ -167,6 +200,15 @@ export function buildDeploymentSanityCsvString(results: DeploymentSanityResult[]
   );
 
   return [header, ...lines].join('\n');
+}
+
+function trackingBadgeHtml(status?: 'Passed' | 'Failed', details?: string): string {
+  if (!status) return '<span>N/A</span>';
+  const cls = status === 'Passed' ? 'passed' : 'failed';
+  const detailBlock = details
+    ? `<details><summary>Details</summary><pre>${escapeHtml(details)}</pre></details>`
+    : '';
+  return `<span class="badge ${cls}">${escapeHtml(status)}</span>${detailBlock}`;
 }
 
 export function buildDeploymentSanityHtmlString(
@@ -183,6 +225,9 @@ export function buildDeploymentSanityHtmlString(
       <td><a href="${escapeHtml(row.url)}" target="_blank" rel="noreferrer">${escapeHtml(row.url)}</a></td>
       <td><span class="badge ${escapeHtml(row.status)}">${escapeHtml(row.status.toUpperCase())}</span></td>
       <td>${escapeHtml(String(row.httpStatus ?? ''))}</td>
+      <td>${trackingBadgeHtml(row.clarityStatus, row.clarityDetails)}</td>
+      <td>${trackingBadgeHtml(row.beaconStatus, row.beaconDetails)}</td>
+      <td>${escapeHtml(row.testedAt ?? '')}</td>
       <td>${row.details ? `<details><summary>Open details</summary><pre>${escapeHtml(row.details)}</pre></details>` : ''}</td>
       <td>${row.payloadData ? `<details><summary>View payload/formData</summary><pre>${escapeHtml(row.payloadData)}</pre></details>` : ''}</td>
       <td>${row.apiResponseData ? `<details><summary>View API response</summary><pre>${escapeHtml(row.apiResponseData)}</pre></details>` : ''}</td>
@@ -190,6 +235,15 @@ export function buildDeploymentSanityHtmlString(
     </tr>`
     )
     .join('');
+
+  const clarityMetricHtml =
+    (summary.clarityTotal ?? 0) > 0
+      ? `<div class="metric"><strong>${summary.clarityPassed ?? 0}/${summary.clarityTotal}</strong><span>Microsoft Clarity</span></div>`
+      : '';
+  const beaconMetricHtml =
+    (summary.beaconTotal ?? 0) > 0
+      ? `<div class="metric"><strong>${summary.beaconPassed ?? 0}/${summary.beaconTotal}</strong><span>Salesforce Beacon</span></div>`
+      : '';
 
   return `<!doctype html>
 <html lang="en">
@@ -208,7 +262,7 @@ export function buildDeploymentSanityHtmlString(
     .metric strong { display: block; font-size: 20px; }
     .metric span { color: #526173; font-size: 12px; }
     .table-wrap { overflow: auto; border: 1px solid #d8deea; border-radius: 8px; background: #fff; }
-    table { width: 100%; min-width: 1180px; border-collapse: collapse; }
+    table { width: 100%; min-width: 1360px; border-collapse: collapse; }
     th, td { padding: 10px; border-bottom: 1px solid #e5e9f2; text-align: left; vertical-align: top; font-size: 13px; }
     th { background: #eef3fb; white-space: nowrap; }
     tr.passed td:first-child { border-left: 5px solid #15803d; }
@@ -225,7 +279,7 @@ export function buildDeploymentSanityHtmlString(
 <body>
   <header>
     <h1>Deployment Sanity Check Report</h1>
-    <p>Run ID: ${escapeHtml(runId)} • Generated ${escapeHtml(summary.generatedAt)}. Includes GTM and selected form submission checks.</p>
+    <p>Run ID: ${escapeHtml(runId)} • Generated ${escapeHtml(summary.generatedAt)}. Includes GTM, Microsoft Clarity, Salesforce Beacon, and selected form submission checks.</p>
   </header>
   <main>
     <section class="summary">
@@ -234,6 +288,8 @@ export function buildDeploymentSanityHtmlString(
       <div class="metric"><strong>${summary.failedChecks}</strong><span>Failed</span></div>
       <div class="metric"><strong>${summary.gtmPassed}/${summary.gtmTotal}</strong><span>GTM tags</span></div>
       <div class="metric"><strong>${summary.formsPassed}/${summary.formsTotal}</strong><span>Forms</span></div>
+      ${clarityMetricHtml}
+      ${beaconMetricHtml}
     </section>
     <div class="table-wrap">
       <table>
@@ -244,6 +300,9 @@ export function buildDeploymentSanityHtmlString(
             <th>URL</th>
             <th>Status</th>
             <th>HTTP</th>
+            <th>Microsoft Clarity</th>
+            <th>Salesforce Beacon</th>
+            <th>Timestamp</th>
             <th>Details</th>
             <th>Payload / formData</th>
             <th>API Response</th>

@@ -110,7 +110,7 @@ function cleanTestUser(raw: unknown): TestUserPayload {
 export function buildDeploymentSanityMetrics(
   summary: DeploymentSanitySummary
 ): AutomationSummaryMetric[] {
-  return [
+  const metrics: AutomationSummaryMetric[] = [
     { label: 'Total Checks', value: summary.totalChecks, tone: 'neutral' },
     {
       label: 'Passed',
@@ -133,6 +133,28 @@ export function buildDeploymentSanityMetrics(
       tone: summary.formsPassed === summary.formsTotal ? 'success' : 'danger',
     },
   ];
+
+  if ((summary.clarityTotal ?? 0) > 0) {
+    const clarityPassed = summary.clarityPassed ?? 0;
+    const clarityTotal = summary.clarityTotal ?? 0;
+    metrics.push({
+      label: 'Microsoft Clarity',
+      value: `${clarityPassed}/${clarityTotal}`,
+      tone: clarityPassed === clarityTotal ? 'success' : 'danger',
+    });
+  }
+
+  if ((summary.beaconTotal ?? 0) > 0) {
+    const beaconPassed = summary.beaconPassed ?? 0;
+    const beaconTotal = summary.beaconTotal ?? 0;
+    metrics.push({
+      label: 'Salesforce Beacon',
+      value: `${beaconPassed}/${beaconTotal}`,
+      tone: beaconPassed === beaconTotal ? 'success' : 'danger',
+    });
+  }
+
+  return metrics;
 }
 
 export function assembleDeploymentSanityReport(
@@ -181,7 +203,7 @@ export const deploymentSanityCheckAutomation: AutomationDefinition<
   name: 'Deployment Sanity Check',
   shortName: 'Deployment Sanity',
   description:
-    'Runs homepage Google Tag Manager (GTM) validation and selected lead form submission checks (Get In Touch, Request Callback, Vanantara, and Blog GMLR) via headless Chromium.',
+    'Runs homepage Google Tag Manager (GTM) validation, Microsoft Clarity & Salesforce Beacon tracking checks across every tested page, and selected lead form submission checks (Get In Touch, Request Callback, Vanantara, and Blog GMLR) via headless Chromium.',
   category: 'Release & Lead Sanity',
   icon: 'bot',
   status: 'active',

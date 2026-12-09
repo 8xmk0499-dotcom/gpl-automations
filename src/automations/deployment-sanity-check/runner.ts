@@ -8,6 +8,11 @@ import { waitForEnquiryResponses } from './lib/network-capture';
 import { formDataFromPayload, validateSubmittedPayload } from './lib/payload-validation';
 import { waitForPostSubmitOutcome } from './lib/redirect-watcher';
 import type { EntryPoint, FormFieldMap, TestUserPayload } from './lib/types';
+import {
+  attachTrackingRequestCollector,
+  checkMicrosoftClarity,
+  checkSalesforceBeacon,
+} from './lib/tracking-checks';
 import { appendCacheBuster } from './lib/url-helpers';
 import type { DeploymentSanityResult, DeploymentSanityTarget } from './types';
 
@@ -161,11 +166,18 @@ async function runGtmCheck(
   const startedMs = Date.now();
   const bustedUrl = appendCacheBuster(target.url);
   const page = await context.newPage();
+  const collector = attachTrackingRequestCollector(page);
 
   try {
     const pageStatus = await openPageForCheck(page, bustedUrl);
     const blocked = await pageLooksBlocked(page, pageStatus);
     const gtm = blocked ? { found: false, ids: [], sources: [] } : await detectGtmTags(page);
+    const clarity = blocked
+      ? { status: 'Failed' as const, details: 'Page was blocked/protected before Microsoft Clarity check.' }
+      : await checkMicrosoftClarity(page, collector);
+    const beacon = blocked
+      ? { status: 'Failed' as const, details: 'Page was blocked/protected before Salesforce Beacon check.' }
+      : await checkSalesforceBeacon(page, collector);
     const passed = !blocked && gtm.found;
 
     return {
@@ -178,6 +190,10 @@ async function runGtmCheck(
       status: passed ? 'passed' : 'failed',
       httpStatus: pageStatus,
       gtmIds: gtm.ids,
+      clarityStatus: clarity.status,
+      clarityDetails: clarity.details,
+      beaconStatus: beacon.status,
+      beaconDetails: beacon.details,
       details: `GTM ID: ${gtm.ids.length ? gtm.ids.join(', ') : 'not found'}`,
       error: blocked
         ? 'Homepage was blocked/protected before GTM check.'
@@ -188,6 +204,7 @@ async function runGtmCheck(
       testedAt: formatIstDateTime(new Date()),
     };
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'GTM check failed';
     return {
       srNo,
       id: target.id,
@@ -196,12 +213,17 @@ async function runGtmCheck(
       url: target.url,
       bustedUrl,
       status: 'failed',
+      clarityStatus: 'Failed',
+      clarityDetails: `Microsoft Clarity check could not complete: ${errMsg}`,
+      beaconStatus: 'Failed',
+      beaconDetails: `Salesforce Beacon check could not complete: ${errMsg}`,
       details: 'GTM check error',
-      error: err instanceof Error ? err.message : 'GTM check failed',
+      error: errMsg,
       durationMs: Date.now() - startedMs,
       testedAt: formatIstDateTime(new Date()),
     };
   } finally {
+    collector.detach();
     await page.close().catch(() => undefined);
   }
 }
@@ -216,6 +238,7 @@ async function runFormCheck(
   const startedMs = Date.now();
   const bustedUrl = appendCacheBuster(target.url);
   const page = await context.newPage();
+  const collector = attachTrackingRequestCollector(page);
 
   const activeTestUser: TestUserPayload = {
     ...testUser,
@@ -232,20 +255,37 @@ async function runFormCheck(
   let formData: Record<string, unknown> | undefined;
   let thankYouId: string | undefined;
   let payloadStatus: 'passed' | 'failed' | 'not-fetched' = 'not-fetched';
+  let clarityStatus: 'Passed' | 'Failed' = 'Failed';
+  let clarityDetails = 'Microsoft Clarity check did not run.';
+  let beaconStatus: 'Passed' | 'Failed' = 'Failed';
+  let beaconDetails = 'Salesforce Beacon check did not run.';
   let errorMsg = '';
 
   try {
     pageStatus = await openPageForCheck(page, bustedUrl);
     if (await pageLooksBlocked(page, pageStatus)) {
+      clarityDetails = 'Page was blocked/protected before Microsoft Clarity check.';
+      beaconDetails = 'Page was blocked/protected before Salesforce Beacon check.';
       throw new Error(
         `Page blocked/protected before form check. HTTP status: ${pageStatus || 'unknown'}.`
       );
     }
     if (pageStatus && pageStatus >= 400) {
+      clarityDetails = `Page returned HTTP ${pageStatus} before Microsoft Clarity check.`;
+      beaconDetails = `Page returned HTTP ${pageStatus} before Salesforce Beacon check.`;
       throw new Error(`Page returned HTTP ${pageStatus}.`);
     }
 
     await page.waitForTimeout(target.homepageNavForm ? 2_000 : 7_000);
+
+    const clarity = await checkMicrosoftClarity(page, collector);
+    clarityStatus = clarity.status;
+    clarityDetails = clarity.details;
+
+    const beacon = await checkSalesforceBeacon(page, collector);
+    beaconStatus = beacon.status;
+    beaconDetails = beacon.details;
+
     const landingPage = new LandingPage(page);
     let entryPoint = await findEntryPoint(landingPage, target);
     formFound = true;
@@ -324,6 +364,7 @@ async function runFormCheck(
   } catch (err) {
     errorMsg = errorMsg || (err instanceof Error ? err.message : 'Form submission check failed');
   } finally {
+    collector.detach();
     await page.close().catch(() => undefined);
   }
 
@@ -341,6 +382,10 @@ async function runFormCheck(
     bustedUrl,
     status: passed ? 'passed' : 'failed',
     httpStatus: pageStatus,
+    clarityStatus,
+    clarityDetails,
+    beaconStatus,
+    beaconDetails,
     formFound,
     formSubmitted,
     apiStatus,
