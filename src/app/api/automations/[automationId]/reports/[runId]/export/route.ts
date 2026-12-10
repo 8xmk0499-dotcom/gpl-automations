@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAutomationById } from '@/automations/registry';
-import { isRequestAuthenticated } from '@/lib/auth';
+import { isRequestAuthenticated, verifyReportShareToken } from '@/lib/auth';
 import { AutomationExportFormat } from '@/lib/automations/types';
 import { getAutomationReport } from '@/lib/storage/report-store';
 
@@ -12,11 +12,16 @@ export async function GET(
   req: NextRequest,
   context: { params: Promise<{ automationId: string; runId: string }> }
 ) {
-  if (!(await isRequestAuthenticated())) {
+  const { automationId, runId } = await context.params;
+  const shareToken = req.nextUrl.searchParams.get('shareToken') || '';
+  const authorizedByShare = Boolean(
+    shareToken && verifyReportShareToken(shareToken, automationId, runId)
+  );
+
+  if (!authorizedByShare && !(await isRequestAuthenticated())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { automationId, runId } = await context.params;
   const automation = getAutomationById(automationId);
   if (!automation) {
     return NextResponse.json({ error: 'Automation not found' }, { status: 404 });
