@@ -33,3 +33,38 @@ export async function isRequestAuthenticated(): Promise<boolean> {
     return false;
   }
 }
+
+export function createReportShareToken(
+  automationId: string,
+  runId: string,
+  expiresAtMs: number = Date.now() + 7 * 24 * 60 * 60 * 1000
+): string {
+  const payload = `${automationId}:${runId}:${expiresAtMs}`;
+  const sig = crypto.createHmac('sha256', getAuthSecret()).update(payload).digest('base64url');
+  return `${expiresAtMs}.${sig}`;
+}
+
+export function verifyReportShareToken(
+  token: string,
+  automationId: string,
+  runId: string
+): boolean {
+  const dotIdx = token.indexOf('.');
+  if (dotIdx <= 0) return false;
+  const expStr = token.slice(0, dotIdx);
+  const providedSig = token.slice(dotIdx + 1);
+  const expiresAtMs = Number(expStr);
+  if (!Number.isFinite(expiresAtMs) || expiresAtMs < Date.now()) {
+    return false;
+  }
+  const payload = `${automationId}:${runId}:${expiresAtMs}`;
+  const expectedSig = crypto
+    .createHmac('sha256', getAuthSecret())
+    .update(payload)
+    .digest('base64url');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(providedSig), Buffer.from(expectedSig));
+  } catch {
+    return false;
+  }
+}
