@@ -3,9 +3,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
   Search,
-  FileSpreadsheet,
-  FileCode2,
-  FileText,
   ExternalLink,
   CalendarClock,
   Clock,
@@ -17,6 +14,7 @@ import type {
   DeploymentSanitySummary,
 } from '../automations/deployment-sanity-check/types';
 import type { SavedAutomationReport } from '../lib/automations/types';
+import { ReportExportAndShareBar } from './ReportExportAndShareBar';
 
 type FilterOption =
   | 'all'
@@ -42,6 +40,16 @@ function TrackingStatusBadge({ status }: { status?: 'Passed' | 'Failed' }) {
       {status}
     </span>
   );
+}
+
+function splitTimestamp(testedAt?: string): { date: string; time: string } {
+  if (!testedAt) return { date: '—', time: '' };
+  const commaIdx = testedAt.indexOf(',');
+  if (commaIdx === -1) return { date: testedAt, time: '' };
+  return {
+    date: testedAt.slice(0, commaIdx).trim(),
+    time: testedAt.slice(commaIdx + 1).trim(),
+  };
 }
 
 export function DeploymentSanityReportView({
@@ -97,10 +105,6 @@ export function DeploymentSanityReportView({
     });
   }, [report.results, search, filter]);
 
-  const exportBase = `/api/automations/${encodeURIComponent(
-    report.automationId
-  )}/reports/${encodeURIComponent(report.runId)}/export`;
-
   const passRate =
     summary.totalChecks > 0
       ? Math.round((summary.passedChecks / summary.totalChecks) * 100)
@@ -131,35 +135,7 @@ export function DeploymentSanityReportView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`${exportBase}?format=xlsx`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0f5132] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0c4128]"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Excel (.xlsx)
-            </a>
-            <a
-              href={`${exportBase}?format=html`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-[#f7fbf9] px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#eaf3ee]"
-            >
-              <FileCode2 className="h-4 w-4" />
-              HTML
-            </a>
-            <a
-              href={`${exportBase}?format=csv`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              <FileText className="h-4 w-4" />
-              CSV
-            </a>
-            <a
-              href={`${exportBase}?format=json`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              JSON
-            </a>
-          </div>
+          <ReportExportAndShareBar report={report} />
         </div>
       </div>
 
@@ -264,43 +240,44 @@ export function DeploymentSanityReportView({
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-[#e5ede8] bg-[#f4f8f6] text-xs font-bold uppercase tracking-wider text-[#465b50]">
-                <th className="px-4 py-3">#</th>
-                <th className="px-4 py-3">Suite</th>
-                <th className="px-4 py-3">Check Name</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">HTTP</th>
-                <th className="px-4 py-3 whitespace-nowrap">Clarity</th>
-                <th className="px-4 py-3 whitespace-nowrap">Beacon</th>
-                <th className="px-4 py-3 whitespace-nowrap">Timestamp</th>
-                <th className="px-4 py-3">Summary</th>
-                <th className="px-4 py-3 text-right">Details</th>
+                <th className="px-3 py-3">#</th>
+                <th className="px-3 py-3">Suite</th>
+                <th className="min-w-[230px] max-w-[260px] px-3 py-3">Check Name</th>
+                <th className="px-3 py-3">Status</th>
+                <th className="px-3 py-3">HTTP</th>
+                <th className="px-3 py-3 whitespace-nowrap">Clarity</th>
+                <th className="px-3 py-3 whitespace-nowrap">Beacon</th>
+                <th className="w-[120px] px-3 py-3 whitespace-nowrap">Timestamp</th>
+                <th className="min-w-[220px] px-3 py-3">Summary</th>
+                <th className="px-3 py-3 text-right">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#edf2ef]">
               {filteredResults.map((row) => {
                 const expanded = expandedSr === row.srNo;
+                const { date: testedDate, time: testedTime } = splitTimestamp(row.testedAt);
                 return (
                   <Fragment key={`${row.srNo}-${row.id}`}>
-                    <tr className="hover:bg-[#fafcfb]">
-                      <td className="px-4 py-3 font-mono text-xs text-[#5a6d63]">{row.srNo}</td>
-                      <td className="px-4 py-3">
+                    <tr className="align-top hover:bg-[#fafcfb]">
+                      <td className="px-3 py-3 font-mono text-xs text-[#5a6d63]">{row.srNo}</td>
+                      <td className="px-3 py-3">
                         <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-700">
                           {row.suite}
                         </span>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="min-w-[230px] max-w-[260px] px-3 py-3">
                         <div className="font-semibold text-[#112219]">{row.name}</div>
                         <a
                           href={row.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs text-[#0f5132] hover:underline"
+                          className="mt-0.5 inline-flex items-start gap-1 break-all text-xs leading-snug text-[#0f5132] hover:underline"
                         >
-                          <span className="max-w-[280px] truncate">{row.url}</span>
-                          <ExternalLink className="h-3 w-3 shrink-0" />
+                          <span>{row.url}</span>
+                          <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
                         </a>
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-3 py-3">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
                             row.status === 'passed'
@@ -313,25 +290,32 @@ export function DeploymentSanityReportView({
                           {row.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-[#243b2f]">
+                      <td className="px-3 py-3 font-mono text-xs text-[#243b2f]">
                         {row.httpStatus ?? '—'}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <TrackingStatusBadge status={row.clarityStatus} />
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
+                      <td className="px-3 py-3 whitespace-nowrap">
                         <TrackingStatusBadge status={row.beaconStatus} />
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-[#465b50]">
-                        {row.testedAt || '—'}
+                      <td className="w-[120px] px-3 py-3 font-mono text-[11px] leading-snug text-[#465b50]">
+                        <div className="whitespace-nowrap font-semibold text-[#243b2f]">
+                          {testedDate}
+                        </div>
+                        {testedTime && (
+                          <div className="mt-0.5 whitespace-nowrap text-[#5a6d63]">
+                            {testedTime}
+                          </div>
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-xs text-[#314b3d]">
-                        <div className="max-w-xs whitespace-pre-line">{row.details}</div>
+                      <td className="min-w-[220px] px-3 py-3 text-xs leading-relaxed text-[#314b3d]">
+                        <div className="whitespace-pre-line">{row.details}</div>
                         {row.error && (
                           <div className="mt-1 font-medium text-rose-700">{row.error}</div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-3 py-3 text-right">
                         <button
                           type="button"
                           onClick={() => setExpandedSr(expanded ? null : row.srNo)}

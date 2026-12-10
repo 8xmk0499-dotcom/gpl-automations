@@ -3,10 +3,6 @@
 import { useMemo, useState } from 'react';
 import {
   Search,
-  Download,
-  FileSpreadsheet,
-  FileCode2,
-  FileText,
   ExternalLink,
   CalendarClock,
   Clock,
@@ -14,6 +10,7 @@ import {
 } from 'lucide-react';
 import { SavedAutomationReport } from '../lib/automations/types';
 import { ExpiryStatus, PageCheckResult, ReportSummary } from '../types';
+import { ReportExportAndShareBar } from './ReportExportAndShareBar';
 
 function statusRank(status: ExpiryStatus): number {
   const rank: Record<ExpiryStatus, number> = {
@@ -117,10 +114,6 @@ export function SslDomainReportView({
     }
   }
 
-  const exportBase = `/api/automations/${encodeURIComponent(
-    report.automationId
-  )}/reports/${encodeURIComponent(report.runId)}/export`;
-
   return (
     <div className="space-y-5">
       {/* Run Timestamp & Export Bar */}
@@ -146,36 +139,7 @@ export function SslDomainReportView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`${exportBase}?format=xlsx`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0f5132] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0c4128]"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Excel (.xlsx)
-            </a>
-            <a
-              href={`${exportBase}?format=html`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-[#f7fbf9] px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#eaf3ee]"
-            >
-              <FileCode2 className="h-4 w-4" />
-              HTML
-            </a>
-            <a
-              href={`${exportBase}?format=csv`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              <FileText className="h-4 w-4" />
-              CSV
-            </a>
-            <a
-              href={`${exportBase}?format=json`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              <Download className="h-4 w-4" />
-              JSON
-            </a>
-          </div>
+          <ReportExportAndShareBar report={report} />
         </div>
       </div>
 

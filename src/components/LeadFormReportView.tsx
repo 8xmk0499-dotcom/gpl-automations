@@ -3,9 +3,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
   Search,
-  FileSpreadsheet,
-  FileCode2,
-  FileText,
   ExternalLink,
   CalendarClock,
   Clock,
@@ -17,6 +14,7 @@ import type {
   LeadFormSummary,
 } from '../automations/lead-form-submission/types';
 import type { SavedAutomationReport } from '../lib/automations/types';
+import { ReportExportAndShareBar } from './ReportExportAndShareBar';
 
 type FilterOption = 'all' | 'passed' | 'failed' | 'skipped' | 'payload_failed';
 
@@ -64,10 +62,6 @@ export function LeadFormReportView({
     });
   }, [report.results, search, filter]);
 
-  const exportBase = `/api/automations/${encodeURIComponent(
-    report.automationId
-  )}/reports/${encodeURIComponent(report.runId)}/export`;
-
   const passRate =
     summary.totalTargets > 0
       ? Math.round((summary.passedTargets / summary.totalTargets) * 100)
@@ -98,35 +92,7 @@ export function LeadFormReportView({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={`${exportBase}?format=xlsx`}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0f5132] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#0c4128]"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              Excel (.xlsx)
-            </a>
-            <a
-              href={`${exportBase}?format=html`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-[#f7fbf9] px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#eaf3ee]"
-            >
-              <FileCode2 className="h-4 w-4" />
-              HTML
-            </a>
-            <a
-              href={`${exportBase}?format=csv`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              <FileText className="h-4 w-4" />
-              CSV
-            </a>
-            <a
-              href={`${exportBase}?format=json`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-white px-3 py-2 text-xs font-semibold text-[#183829] transition hover:bg-[#f2f6f4]"
-            >
-              JSON
-            </a>
-          </div>
+          <ReportExportAndShareBar report={report} />
         </div>
       </div>
 
