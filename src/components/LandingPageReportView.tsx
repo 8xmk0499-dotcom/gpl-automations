@@ -28,13 +28,16 @@ type FilterOption =
 
 type SortKey = 'sr' | 'url' | 'http' | 'gtm' | 'monotype' | 'form' | 'desktop' | 'mobile';
 
-function isRowPassing(r: LandingPageAuditResult): boolean {
+function isRowPassing(
+  r: LandingPageAuditResult,
+  showBeaconClarityGclidIp: boolean
+): boolean {
   return (
     r.httpStatusCode === 200 &&
     r.passwordProtection === 'NO' &&
     r.gtmTag === 'Passed' &&
-    r.beaconCode === 'Passed' &&
-    r.clarityCode === 'Passed' &&
+    (!showBeaconClarityGclidIp ||
+      (r.beaconCode === 'Passed' && r.clarityCode === 'Passed')) &&
     r.monotype === 'Passed'
   );
 }
@@ -72,10 +75,21 @@ function badgeToneForText(val: string): 'pass' | 'fail' | 'warn' {
   return 'fail';
 }
 
+function subIdTone(subId?: string): 'pass' | 'fail' | 'warn' {
+  const val = (subId || '').trim();
+  if (!val || val.toLowerCase().includes('not found') || val.toLowerCase().includes('failed')) {
+    return 'fail';
+  }
+  if (val.startsWith('Skipped')) return 'warn';
+  return 'pass';
+}
+
 export function LandingPageReportView({
   report,
+  showBeaconClarityGclidIp = report.automationId !== 'pp-go-live-check',
 }: {
   report: SavedAutomationReport<LandingPageAuditResult, LandingPageAnalysisSummary>;
+  showBeaconClarityGclidIp?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterOption>('all');
@@ -89,11 +103,11 @@ export function LandingPageReportView({
     const q = search.trim().toLowerCase();
 
     const matched = report.results.filter((item) => {
-      const passing = isRowPassing(item);
+      const passing = isRowPassing(item, showBeaconClarityGclidIp);
       const trackingFail =
         item.gtmTag === 'Failed' ||
-        item.beaconCode === 'Failed' ||
-        item.clarityCode === 'Failed';
+        (showBeaconClarityGclidIp &&
+          (item.beaconCode === 'Failed' || item.clarityCode === 'Failed'));
       const formFail =
         item.formSubmission !== 'Passed' && !item.formSubmission.startsWith('Skipped');
       const speedFail = item.desktopPageSpeed < 80 || item.mobilePageSpeed < 70;
@@ -113,6 +127,7 @@ export function LandingPageReportView({
         item.seoMetaTitle.toLowerCase().includes(q) ||
         item.otherGtmTags.toLowerCase().includes(q) ||
         item.formSubmission.toLowerCase().includes(q) ||
+        (item.subId || '').toLowerCase().includes(q) ||
         item.httpStatus.toLowerCase().includes(q);
 
       return matchesFilter && matchesSearch;
@@ -132,7 +147,7 @@ export function LandingPageReportView({
     });
 
     return matched;
-  }, [report.results, search, filter, sortKey, sortAsc]);
+  }, [report.results, search, filter, sortKey, sortAsc, showBeaconClarityGclidIp]);
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) {
@@ -196,10 +211,12 @@ export function LandingPageReportView({
         </div>
         <div className="rounded-2xl border border-[#dfe7e3] bg-white p-3.5">
           <div className="text-[11px] font-bold uppercase tracking-wider text-[#5a6d63]">
-            GTM / Beacon / Clarity
+            {showBeaconClarityGclidIp ? 'GTM / Beacon / Clarity' : 'GTM-M7T2KZD Passed'}
           </div>
           <div className="mt-1 text-lg font-bold text-[#112219]">
-            {summary.gtmPassedPages} / {summary.beaconPassedPages} / {summary.clarityPassedPages}
+            {showBeaconClarityGclidIp
+              ? `${summary.gtmPassedPages} / ${summary.beaconPassedPages ?? 0} / ${summary.clarityPassedPages ?? 0}`
+              : summary.gtmPassedPages}
           </div>
         </div>
         <div className="rounded-2xl border border-[#dfe7e3] bg-white p-3.5">
@@ -248,7 +265,7 @@ export function LandingPageReportView({
                 ['all', 'All'],
                 ['pass', 'All Passed'],
                 ['fail', 'Has Failures'],
-                ['tracking_fail', 'Tracking Issues'],
+                ['tracking_fail', showBeaconClarityGclidIp ? 'Tracking Issues' : 'GTM Failed'],
                 ['form_fail', 'Form Issues'],
                 ['monotype_fail', 'Monotype Failed'],
                 ['speed_fail', 'Low Speed'],
@@ -273,8 +290,11 @@ export function LandingPageReportView({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#edf2ef] pt-3 text-xs text-[#5a6d63]">
           <span>
             Showing <strong>{filteredResults.length}</strong> of{' '}
-            <strong>{report.results.length}</strong> URLs (Click any row to inspect full SEO,
-            Payload, API Response &amp; Telemetry details)
+            <strong>{report.results.length}</strong> URLs (Click any row to inspect full SEO,{' '}
+            {showBeaconClarityGclidIp
+              ? 'Payload, API Response & Telemetry'
+              : 'Payload, Sub ID & Telemetry'}{' '}
+            details)
           </span>
         </div>
       </div>
@@ -322,8 +342,12 @@ export function LandingPageReportView({
                     GTM <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
-                <th className="px-3 py-3 text-center whitespace-nowrap">Beacon</th>
-                <th className="px-3 py-3 text-center whitespace-nowrap">Clarity</th>
+                {showBeaconClarityGclidIp && (
+                  <>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">Beacon</th>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">Clarity</th>
+                  </>
+                )}
                 <th className="px-3 py-3 text-center whitespace-nowrap">
                   <button
                     type="button"
@@ -333,8 +357,12 @@ export function LandingPageReportView({
                     Monotype <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
-                <th className="px-3 py-3 text-center whitespace-nowrap">GCLID</th>
-                <th className="px-3 py-3 text-center whitespace-nowrap">IP</th>
+                {showBeaconClarityGclidIp && (
+                  <>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">GCLID</th>
+                    <th className="px-3 py-3 text-center whitespace-nowrap">IP</th>
+                  </>
+                )}
                 <th className="px-3 py-3 text-center whitespace-nowrap">
                   <button
                     type="button"
@@ -344,6 +372,9 @@ export function LandingPageReportView({
                     Form <ArrowUpDown className="h-3 w-3" />
                   </button>
                 </th>
+                {!showBeaconClarityGclidIp && (
+                  <th className="px-3 py-3 text-center whitespace-nowrap">Sub ID</th>
+                )}
                 <th className="px-3 py-3 text-center whitespace-nowrap">Index Follow</th>
                 <th className="px-3 py-3 text-center whitespace-nowrap">
                   <button
@@ -406,42 +437,58 @@ export function LandingPageReportView({
                           tone={item.gtmTag === 'Passed' ? 'pass' : 'fail'}
                         />
                       </td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusPill
-                          value={item.beaconCode}
-                          tone={item.beaconCode === 'Passed' ? 'pass' : 'fail'}
-                        />
-                      </td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusPill
-                          value={item.clarityCode}
-                          tone={item.clarityCode === 'Passed' ? 'pass' : 'fail'}
-                        />
-                      </td>
+                      {showBeaconClarityGclidIp && (
+                        <>
+                          <td className="px-3 py-3 text-center">
+                            <StatusPill
+                              value={item.beaconCode || 'Failed'}
+                              tone={item.beaconCode === 'Passed' ? 'pass' : 'fail'}
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <StatusPill
+                              value={item.clarityCode || 'Failed'}
+                              tone={item.clarityCode === 'Passed' ? 'pass' : 'fail'}
+                            />
+                          </td>
+                        </>
+                      )}
                       <td className="px-3 py-3 text-center">
                         <StatusPill
                           value={item.monotype}
                           tone={item.monotype === 'Passed' ? 'pass' : 'fail'}
                         />
                       </td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusPill
-                          value={item.gclid}
-                          tone={item.gclid === 'Passed' ? 'pass' : 'fail'}
-                        />
-                      </td>
-                      <td className="px-3 py-3 text-center">
-                        <StatusPill
-                          value={item.ipAddress}
-                          tone={item.ipAddress === 'Passed' ? 'pass' : 'fail'}
-                        />
-                      </td>
+                      {showBeaconClarityGclidIp && (
+                        <>
+                          <td className="px-3 py-3 text-center">
+                            <StatusPill
+                              value={item.gclid || 'Failed'}
+                              tone={item.gclid === 'Passed' ? 'pass' : 'fail'}
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-center">
+                            <StatusPill
+                              value={item.ipAddress || 'Failed'}
+                              tone={item.ipAddress === 'Passed' ? 'pass' : 'fail'}
+                            />
+                          </td>
+                        </>
+                      )}
                       <td className="px-3 py-3 text-center">
                         <StatusPill
                           value={item.formSubmission}
                           tone={badgeToneForText(item.formSubmission)}
                         />
                       </td>
+                      {!showBeaconClarityGclidIp && (
+                        <td className="px-3 py-3 text-center">
+                          <StatusPill
+                            value={item.subId || 'Not Found'}
+                            tone={subIdTone(item.subId)}
+                          />
+                        </td>
+                      )}
                       <td className="px-3 py-3 text-center">
                         <StatusPill
                           value={item.indexFollow}
@@ -471,7 +518,7 @@ export function LandingPageReportView({
 
                     {isExpanded && (
                       <tr className="bg-[#f8fbf9]">
-                        <td colSpan={15} className="px-5 py-4">
+                        <td colSpan={showBeaconClarityGclidIp ? 15 : 12} className="px-5 py-4">
                           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                             {/* SEO & SERP Card */}
                             <div className="rounded-xl border border-[#dfe7e3] bg-white p-3.5 text-xs">
@@ -530,14 +577,18 @@ export function LandingPageReportView({
                                   <strong>GTM-M7T2KZD:</strong>{' '}
                                   {item.gtmInspectionDetails || item.gtmTag}
                                 </div>
-                                <div>
-                                  <strong>Beacon:</strong>{' '}
-                                  {item.beaconInspectionDetails || item.beaconCode}
-                                </div>
-                                <div>
-                                  <strong>Clarity:</strong>{' '}
-                                  {item.clarityInspectionDetails || item.clarityCode}
-                                </div>
+                                {showBeaconClarityGclidIp && (
+                                  <>
+                                    <div>
+                                      <strong>Beacon:</strong>{' '}
+                                      {item.beaconInspectionDetails || item.beaconCode}
+                                    </div>
+                                    <div>
+                                      <strong>Clarity:</strong>{' '}
+                                      {item.clarityInspectionDetails || item.clarityCode}
+                                    </div>
+                                  </>
+                                )}
                                 <div>
                                   <strong>Monotype:</strong>{' '}
                                   {item.monotypeDetails || item.monotype}
@@ -549,10 +600,12 @@ export function LandingPageReportView({
                               </div>
                             </div>
 
-                            {/* Payload & API Response */}
+                            {/* Payload & API Response / Sub ID */}
                             <div className="rounded-xl border border-[#dfe7e3] bg-white p-3.5 text-xs lg:col-span-2">
                               <div className="font-bold uppercase tracking-wider text-[#0f5132]">
-                                Submitted Form Payload &amp; API Response
+                                {showBeaconClarityGclidIp
+                                  ? 'Submitted Form Payload & API Response'
+                                  : 'Submitted Form Payload & Sub ID'}
                               </div>
                               <div className="mt-2 grid grid-cols-1 gap-3 lg:grid-cols-2">
                                 <div>
@@ -561,14 +614,38 @@ export function LandingPageReportView({
                                     {item.payload}
                                   </pre>
                                 </div>
-                                <div>
-                                  <div className="mb-1 font-semibold text-[#314b3d]">
-                                    API Response
+                                {showBeaconClarityGclidIp ? (
+                                  <div>
+                                    <div className="mb-1 font-semibold text-[#314b3d]">
+                                      API Response
+                                    </div>
+                                    <pre className="max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 whitespace-pre-wrap break-all">
+                                      {item.apiResponse}
+                                    </pre>
                                   </div>
-                                  <pre className="max-h-48 overflow-auto rounded-lg bg-slate-900 p-3 font-mono text-[11px] text-slate-100 whitespace-pre-wrap break-all">
-                                    {item.apiResponse}
-                                  </pre>
-                                </div>
+                                ) : (
+                                  <div>
+                                    <div className="mb-1 font-semibold text-[#314b3d]">
+                                      Sub ID
+                                    </div>
+                                    <div className="rounded-lg border border-[#dfe7e3] bg-[#f8fbf9] p-3">
+                                      <StatusPill
+                                        value={item.subId || 'Not Found'}
+                                        tone={subIdTone(item.subId)}
+                                      />
+                                      {item.thankYouUrl && (
+                                        <a
+                                          href={item.thankYouUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="mt-2 block break-all font-mono text-[11px] text-[#0f5132] hover:underline"
+                                        >
+                                          {item.thankYouUrl}
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -638,24 +715,28 @@ export function LandingPageReportView({
                     />
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#f7faf8] p-2">
-                  <div className="text-[#5a6d63]">Beacon</div>
-                  <div className="mt-1">
-                    <StatusPill
-                      value={item.beaconCode}
-                      tone={item.beaconCode === 'Passed' ? 'pass' : 'fail'}
-                    />
-                  </div>
-                </div>
-                <div className="rounded-xl bg-[#f7faf8] p-2">
-                  <div className="text-[#5a6d63]">Clarity</div>
-                  <div className="mt-1">
-                    <StatusPill
-                      value={item.clarityCode}
-                      tone={item.clarityCode === 'Passed' ? 'pass' : 'fail'}
-                    />
-                  </div>
-                </div>
+                {showBeaconClarityGclidIp && (
+                  <>
+                    <div className="rounded-xl bg-[#f7faf8] p-2">
+                      <div className="text-[#5a6d63]">Beacon</div>
+                      <div className="mt-1">
+                        <StatusPill
+                          value={item.beaconCode || 'Failed'}
+                          tone={item.beaconCode === 'Passed' ? 'pass' : 'fail'}
+                        />
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[#f7faf8] p-2">
+                      <div className="text-[#5a6d63]">Clarity</div>
+                      <div className="mt-1">
+                        <StatusPill
+                          value={item.clarityCode || 'Failed'}
+                          tone={item.clarityCode === 'Passed' ? 'pass' : 'fail'}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div className="rounded-xl bg-[#f7faf8] p-2">
                   <div className="text-[#5a6d63]">Form</div>
                   <div className="mt-1">
@@ -685,9 +766,11 @@ export function LandingPageReportView({
                   <div>
                     <strong>Password Protected:</strong> {item.passwordProtection}
                   </div>
-                  <div>
-                    <strong>GCLID / IP:</strong> {item.gclid} / {item.ipAddress}
-                  </div>
+                  {showBeaconClarityGclidIp && (
+                    <div>
+                      <strong>GCLID / IP:</strong> {item.gclid} / {item.ipAddress}
+                    </div>
+                  )}
                   <div>
                     <strong>SEO Title:</strong> {item.seoMetaTitle}
                   </div>
@@ -709,12 +792,22 @@ export function LandingPageReportView({
                       {item.payload}
                     </pre>
                   </div>
-                  <div>
-                    <strong>API Response:</strong>
-                    <pre className="mt-1 max-h-32 overflow-auto rounded bg-slate-900 p-2 font-mono text-[10px] text-slate-100 whitespace-pre-wrap break-all">
-                      {item.apiResponse}
-                    </pre>
-                  </div>
+                  {showBeaconClarityGclidIp ? (
+                    <div>
+                      <strong>API Response:</strong>
+                      <pre className="mt-1 max-h-32 overflow-auto rounded bg-slate-900 p-2 font-mono text-[10px] text-slate-100 whitespace-pre-wrap break-all">
+                        {item.apiResponse}
+                      </pre>
+                    </div>
+                  ) : (
+                    <div>
+                      <strong>Sub ID:</strong>{' '}
+                      <StatusPill
+                        value={item.subId || 'Not Found'}
+                        tone={subIdTone(item.subId)}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

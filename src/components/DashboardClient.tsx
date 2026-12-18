@@ -220,7 +220,8 @@ export function DashboardClient({
       } else if (
         automationId === 'ssl-domain-expiry' ||
         automationId === 'monotype-page-analysis' ||
-        automationId === 'landing-page-analysis'
+        automationId === 'landing-page-analysis' ||
+        automationId === 'pp-go-live-check'
       ) {
         const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
           cache: 'no-store',
@@ -233,12 +234,13 @@ export function DashboardClient({
         const submitForms = cfgData.config.submitForms !== false;
 
         const startedAt = new Date().toISOString();
-        const batchSize =
-          automationId === 'landing-page-analysis'
-            ? 1
-            : automationId === 'monotype-page-analysis'
-            ? 2
-            : 15;
+        const isGoLiveAudit =
+          automationId === 'landing-page-analysis' || automationId === 'pp-go-live-check';
+        const batchSize = isGoLiveAudit
+          ? 1
+          : automationId === 'monotype-page-analysis'
+          ? 2
+          : 15;
         const collected = [];
 
         for (let i = 0; i < urls.length; i += batchSize) {
@@ -255,7 +257,7 @@ export function DashboardClient({
               body: JSON.stringify(
                 automationId === 'ssl-domain-expiry'
                   ? { urls: batch, startSrNo, clearCache: i === 0 }
-                  : automationId === 'landing-page-analysis'
+                  : isGoLiveAudit
                   ? { urls: batch, startSrNo, submitForms }
                   : { urls: batch, startSrNo }
               ),
@@ -293,7 +295,7 @@ export function DashboardClient({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(
-              automationId === 'landing-page-analysis'
+              isGoLiveAudit
                 ? {
                     results: collected,
                     startedAt,

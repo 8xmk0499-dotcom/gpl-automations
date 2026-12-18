@@ -35,6 +35,8 @@ import { StorageNoticeBanner } from './StorageBanner';
 type WorkspaceTab = 'report' | 'history' | 'urls';
 
 interface LandingPageWorkspaceProps {
+  automationId?: string;
+  automationTitle?: string;
   initialReports: SavedReportMeta[];
   initialLatestReport: SavedAutomationReport<
     LandingPageAuditResult,
@@ -58,6 +60,8 @@ const QUICK_SAMPLE_URLS = [
 ];
 
 export function LandingPageWorkspace({
+  automationId = 'landing-page-analysis',
+  automationTitle = 'Landing Page Analysis',
   initialReports,
   initialLatestReport,
   initialUrls,
@@ -66,6 +70,9 @@ export function LandingPageWorkspace({
   initialStorageMode,
   requestedRunId,
 }: LandingPageWorkspaceProps) {
+  const apiBase = `/api/automations/${encodeURIComponent(automationId)}`;
+  const showBeaconClarityGclidIp = automationId !== 'pp-go-live-check';
+  const columnCountLabel = showBeaconClarityGclidIp ? '20-Column' : '16-Column';
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('report');
   const [reports, setReports] = useState<SavedReportMeta[]>(initialReports);
   const [selectedReport, setSelectedReport] = useState<SavedAutomationReport<
@@ -94,7 +101,7 @@ export function LandingPageWorkspace({
     setLoadingReportId(runId);
     try {
       const res = await fetch(
-        `/api/automations/landing-page-analysis/reports/${encodeURIComponent(runId)}`,
+        `${apiBase}/reports/${encodeURIComponent(runId)}`,
         { cache: 'no-store' }
       );
       if (!res.ok) throw new Error('Unable to load report');
@@ -108,7 +115,7 @@ export function LandingPageWorkspace({
     } finally {
       setLoadingReportId(null);
     }
-  }, []);
+  }, [apiBase]);
 
   useEffect(() => {
     if (requestedRunId && (!selectedReport || selectedReport.runId !== requestedRunId)) {
@@ -117,7 +124,7 @@ export function LandingPageWorkspace({
   }, [requestedRunId, selectedReport, loadReportById]);
 
   async function refreshHistory() {
-    const res = await fetch('/api/automations/landing-page-analysis/reports', {
+    const res = await fetch(`${apiBase}/reports`, {
       cache: 'no-store',
     });
     if (res.ok) {
@@ -166,7 +173,7 @@ export function LandingPageWorkspace({
           `Auditing URL ${startSrNo} of ${total} (${submitForms ? 'Full QA + Lead Form Submit' : 'Read-Only QA'})...`
         );
 
-        const batchRes = await fetch('/api/automations/landing-page-analysis/run-batch', {
+        const batchRes = await fetch(`${apiBase}/run-batch`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -190,10 +197,10 @@ export function LandingPageWorkspace({
         throw new Error('Audit stopped before any URLs completed.');
       }
 
-      setProgressText('Generating & saving 20-column timestamped report...');
+      setProgressText(`Generating & saving ${columnCountLabel.toLowerCase()} timestamped report...`);
       setProgressPct(95);
 
-      const finalRes = await fetch('/api/automations/landing-page-analysis/finalize', {
+      const finalRes = await fetch(`${apiBase}/finalize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -233,7 +240,7 @@ export function LandingPageWorkspace({
   async function handleDeleteReport(runId: string) {
     if (!window.confirm('Delete this saved report permanently?')) return;
     const res = await fetch(
-      `/api/automations/landing-page-analysis/reports/${encodeURIComponent(runId)}`,
+      `${apiBase}/reports/${encodeURIComponent(runId)}`,
       { method: 'DELETE' }
     );
     if (res.ok) {
@@ -253,7 +260,7 @@ export function LandingPageWorkspace({
     setSavingUrls(true);
     setConfigNotice(null);
     try {
-      const res = await fetch('/api/automations/landing-page-analysis/config', {
+      const res = await fetch(`${apiBase}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ urlsText, submitForms }),
@@ -288,7 +295,7 @@ export function LandingPageWorkspace({
     setSavingUrls(true);
     setConfigNotice(null);
     try {
-      const res = await fetch('/api/automations/landing-page-analysis/config', {
+      const res = await fetch(`${apiBase}/config`, {
         method: 'DELETE',
       });
       const data = (await res.json()) as {
@@ -378,16 +385,16 @@ export function LandingPageWorkspace({
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
                 <Lock className="h-3 w-3" />
-                Isolated Vault: landing-page-analysis
+                Isolated Vault: {automationId}
               </span>
             </div>
             <h1 className="text-xl font-bold tracking-tight text-[#112219] sm:text-2xl">
-              Landing Page Analysis (20-Column Full Audit)
+              {automationTitle} ({columnCountLabel} Full Audit)
             </h1>
             <p className="max-w-2xl text-sm text-[#5a6d63]">
-              Audits cache-busting, HTTP 200, password gates, GTM-M7T2KZD &amp; other GTM tags,
-              Beacon, Clarity, Monotype GI Sans, live form submission + GCLID/IP payload &amp; API
-              response, SEO metadata, and Page Speed across{' '}
+              {showBeaconClarityGclidIp
+                ? 'Audits cache-busting, HTTP 200, password gates, GTM-M7T2KZD & other GTM tags, Beacon, Clarity, Monotype GI Sans, live form submission + GCLID/IP payload & API response, SEO metadata, and Page Speed across '
+                : 'Audits cache-busting, HTTP 200, password gates, GTM-M7T2KZD & other GTM tags, Monotype GI Sans, live form submission + thank-you Sub ID & payload, SEO metadata, and Page Speed across '}
               <strong className="text-[#1a3427]">{urls.length}</strong> configured URLs.
             </p>
 
@@ -400,7 +407,11 @@ export function LandingPageWorkspace({
                 disabled={running}
                 className="h-4 w-4 rounded border-[#b9d0c4] text-[#0f5132] focus:ring-[#0f5132]"
               />
-              <span>Submit Lead Forms &amp; Verify Payload/API/GCLID/IP (Cases 10–12)</span>
+              <span>
+                {showBeaconClarityGclidIp
+                  ? 'Submit Lead Forms & Verify Payload/API/GCLID/IP (Cases 10–12)'
+                  : 'Submit Lead Forms & Capture Thank-You Sub ID'}
+              </span>
             </label>
           </div>
 
@@ -508,18 +519,22 @@ export function LandingPageWorkspace({
       {activeTab === 'report' && (
         <>
           {selectedReport ? (
-            <LandingPageReportView report={selectedReport} />
+            <LandingPageReportView
+              report={selectedReport}
+              showBeaconClarityGclidIp={showBeaconClarityGclidIp}
+            />
           ) : (
             <div className="rounded-2xl border border-dashed border-[#c7d6ce] bg-white p-8 text-center sm:p-12">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#e8f3ed] text-[#0f5132]">
                 <FileSpreadsheet className="h-6 w-6" />
               </div>
               <h2 className="mt-4 text-lg font-bold text-[#112219]">
-                No reports saved yet for Landing Page Analysis
+                No reports saved yet for {automationTitle}
               </h2>
               <p className="mx-auto mt-1.5 max-w-md text-sm text-[#5a6d63]">
-                Click <strong>Run Automation Now</strong> to run the full 20-column Playwright audit
-                from the cloud and save your first timestamped report.
+                Click <strong>Run Automation Now</strong> to run the full{' '}
+                {columnCountLabel.toLowerCase()} Playwright audit from the cloud and save your first
+                timestamped report.
               </p>
               <button
                 type="button"
@@ -541,7 +556,7 @@ export function LandingPageWorkspace({
           <div className="mb-4 flex flex-col gap-2 border-b border-[#ebf1ee] pb-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-base font-bold text-[#112219]">
-                Landing Page Analysis — Report History
+                {automationTitle} — Report History
               </h2>
               <p className="text-xs text-[#5a6d63]">
                 Every run is saved with exact date &amp; time in its own isolated automation folder.
@@ -561,7 +576,7 @@ export function LandingPageWorkspace({
             <div className="space-y-3">
               {reports.map((item) => {
                 const isSelected = selectedReport?.runId === item.runId;
-                const exportUrl = `/api/automations/landing-page-analysis/reports/${encodeURIComponent(
+                const exportUrl = `${apiBase}/reports/${encodeURIComponent(
                   item.runId
                 )}/export`;
 
