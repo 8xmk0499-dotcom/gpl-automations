@@ -35,6 +35,9 @@ const NON_SUBMISSION_HOST_PATTERNS = [
   'google-analytics.com',
   'analytics.google.com',
   'maps.googleapis.com',
+  'places.googleapis.com',
+  'googleapis.com',
+  'gstatic.com',
   'clarity.ms',
   'facebook.com',
   'connect.facebook.net',
@@ -1382,8 +1385,10 @@ export async function handlePageForms(
   const onRequest = (req: Request) => {
     const url = req.url();
     const resourceType = req.resourceType();
+    const isNavFormPost = req.isNavigationRequest() && req.method() === 'POST';
     if (
-      ['document', 'script', 'stylesheet', 'image', 'font', 'media'].includes(resourceType) ||
+      (!isNavFormPost &&
+        ['document', 'script', 'stylesheet', 'image', 'font', 'media'].includes(resourceType)) ||
       isNonSubmissionApiUrl(url)
     ) {
       return;
@@ -1393,13 +1398,15 @@ export async function handlePageForms(
       const postData = req.postData();
       if (
         postData &&
-        (postData.includes('9860098300') ||
-          postData.includes('Test') ||
+        (postData.includes(testInputs.mobile) ||
+          postData.includes(testInputs.email) ||
           postData.includes('testlead') ||
+          postData.includes('txt_email') ||
+          postData.includes('txt_mobile') ||
+          postData.includes('txt_firstname') ||
           postData.includes('formData') ||
           postData.includes('googleGCLID') ||
-          postData.includes('userIPAddress') ||
-          formSubmissionStarted)
+          postData.includes('userIPAddress'))
       ) {
         if (
           !capturedPayloadRaw ||
@@ -1846,13 +1853,19 @@ export async function handlePageForms(
   const hasRealPayload = Boolean(capturedPayloadRaw);
   let formattedPayload = 'Not Found';
   if (capturedPayloadRaw) {
+    const trimmedRaw = capturedPayloadRaw.trim();
     try {
-      formattedPayload = JSON.stringify(JSON.parse(capturedPayloadRaw));
+      formattedPayload = JSON.stringify(JSON.parse(trimmedRaw));
     } catch {
-      formattedPayload =
-        capturedPayloadRaw.length > 500
-          ? capturedPayloadRaw.substring(0, 500) + '...'
-          : capturedPayloadRaw;
+      if (trimmedRaw.includes('=') && !trimmedRaw.startsWith('<')) {
+        const parsedParams = Object.fromEntries(new URLSearchParams(trimmedRaw).entries());
+        formattedPayload = Object.keys(parsedParams).length
+          ? JSON.stringify(parsedParams)
+          : trimmedRaw;
+      } else {
+        formattedPayload =
+          trimmedRaw.length > 500 ? trimmedRaw.substring(0, 500) + '...' : trimmedRaw;
+      }
     }
   } else if (anySubmitted) {
     formattedPayload = JSON.stringify({
