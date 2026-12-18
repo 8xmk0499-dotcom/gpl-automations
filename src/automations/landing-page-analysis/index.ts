@@ -124,6 +124,7 @@ export interface LandingPageAutomationOptions {
   shortName: string;
   description: string;
   includeBeaconClarityGclidIp?: boolean;
+  defaultUrlsData?: { urls?: unknown };
 }
 
 export function createLandingPageAnalysisAutomation(
@@ -134,6 +135,7 @@ export function createLandingPageAnalysisAutomation(
   LandingPageAnalysisSummary
 > {
   const includeBeaconClarityGclidIp = options.includeBeaconClarityGclidIp !== false;
+  const defaultUrlsSource = options.defaultUrlsData ?? defaultLandingPageUrlsJson;
 
   return {
     id: options.id,
@@ -148,8 +150,8 @@ export function createLandingPageAnalysisAutomation(
     supportsConfigEdit: true,
 
     async getDefaultConfig(): Promise<LandingPageAnalysisConfig> {
-      const raw = Array.isArray((defaultLandingPageUrlsJson as { urls?: string[] }).urls)
-        ? (defaultLandingPageUrlsJson as { urls: string[] }).urls
+      const raw = Array.isArray((defaultUrlsSource as { urls?: unknown[] }).urls)
+        ? (defaultUrlsSource as { urls: unknown[] }).urls.map(String)
         : [];
       return {
         urls: normalizeAndDeduplicateUrls(raw),
