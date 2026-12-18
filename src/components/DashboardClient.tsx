@@ -58,7 +58,10 @@ export function DashboardClient({
     setRunProgress('Loading saved configuration...');
 
     try {
-      if (automationId === 'deployment-sanity-check') {
+      if (
+        automationId === 'deployment-sanity-check' ||
+        automationId === 'deployment-sanity-check-pp-pages'
+      ) {
         const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
           cache: 'no-store',
         });

@@ -36,6 +36,9 @@ import { StorageNoticeBanner } from './StorageBanner';
 type WorkspaceTab = 'report' | 'history' | 'config';
 
 interface DeploymentSanityWorkspaceProps {
+  automationId?: string;
+  automationName?: string;
+  description?: string;
   initialReports: SavedReportMeta[];
   initialLatestReport: SavedAutomationReport<
     DeploymentSanityResult,
@@ -48,6 +51,9 @@ interface DeploymentSanityWorkspaceProps {
 }
 
 export function DeploymentSanityWorkspace({
+  automationId = 'deployment-sanity-check',
+  automationName = 'Deployment Sanity Check',
+  description = 'Runs homepage GTM tag verification, Microsoft Clarity & Salesforce Beacon checks on every tested page, and selected live lead form submissions (Get In Touch, Request Callback, Vanantara, and Blog GMLR) via cloud headless Chromium.',
   initialReports,
   initialLatestReport,
   initialConfig,
@@ -55,6 +61,7 @@ export function DeploymentSanityWorkspace({
   initialStorageMode,
   requestedRunId,
 }: DeploymentSanityWorkspaceProps) {
+  const apiBase = `/api/automations/${encodeURIComponent(automationId)}`;
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('report');
   const [reports, setReports] = useState<SavedReportMeta[]>(initialReports);
   const [selectedReport, setSelectedReport] = useState<SavedAutomationReport<
@@ -80,25 +87,27 @@ export function DeploymentSanityWorkspace({
   const [loadingReportId, setLoadingReportId] = useState<string | null>(null);
   const stopRequestedRef = useRef(false);
 
-  const loadReportById = useCallback(async (runId: string) => {
-    setLoadingReportId(runId);
-    try {
-      const res = await fetch(
-        `/api/automations/deployment-sanity-check/reports/${encodeURIComponent(runId)}`,
-        { cache: 'no-store' }
-      );
-      if (!res.ok) throw new Error('Unable to load report');
-      const data = (await res.json()) as {
-        report: SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary>;
-      };
-      setSelectedReport(data.report);
-      setActiveTab('report');
-    } catch (err) {
-      setRunError(err instanceof Error ? err.message : 'Failed to load report');
-    } finally {
-      setLoadingReportId(null);
-    }
-  }, []);
+  const loadReportById = useCallback(
+    async (runId: string) => {
+      setLoadingReportId(runId);
+      try {
+        const res = await fetch(`${apiBase}/reports/${encodeURIComponent(runId)}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error('Unable to load report');
+        const data = (await res.json()) as {
+          report: SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary>;
+        };
+        setSelectedReport(data.report);
+        setActiveTab('report');
+      } catch (err) {
+        setRunError(err instanceof Error ? err.message : 'Failed to load report');
+      } finally {
+        setLoadingReportId(null);
+      }
+    },
+    [apiBase]
+  );
 
   useEffect(() => {
     if (requestedRunId && (!selectedReport || selectedReport.runId !== requestedRunId)) {
@@ -107,7 +116,7 @@ export function DeploymentSanityWorkspace({
   }, [requestedRunId, selectedReport, loadReportById]);
 
   async function refreshHistory() {
-    const res = await fetch('/api/automations/deployment-sanity-check/reports', {
+    const res = await fetch(`${apiBase}/reports`, {
       cache: 'no-store',
     });
     if (res.ok) {
@@ -134,7 +143,7 @@ export function DeploymentSanityWorkspace({
 
     setRunning(true);
     setProgressPct(4);
-    setProgressText(`Starting Deployment Sanity Check (${validTargets.length} checks)...`);
+    setProgressText(`Starting ${automationName} (${validTargets.length} checks)...`);
 
     const startedAt = new Date().toISOString();
     const collectedResults: DeploymentSanityResult[] = [];
@@ -147,7 +156,7 @@ export function DeploymentSanityWorkspace({
         const srNo = i + 1;
         setProgressText(`Running ${srNo}/${validTargets.length}: ${target.name}...`);
 
-        const batchRes = await fetch('/api/automations/deployment-sanity-check/run-batch', {
+        const batchRes = await fetch(`${apiBase}/run-batch`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -171,10 +180,10 @@ export function DeploymentSanityWorkspace({
         throw new Error('Sanity check stopped before any checks completed.');
       }
 
-      setProgressText('Saving timestamped Deployment Sanity report...');
+      setProgressText(`Saving timestamped ${automationName} report...`);
       setProgressPct(95);
 
-      const finalRes = await fetch('/api/automations/deployment-sanity-check/finalize', {
+      const finalRes = await fetch(`${apiBase}/finalize`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -201,7 +210,7 @@ export function DeploymentSanityWorkspace({
       setProgressPct(100);
       await refreshHistory();
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : 'Deployment Sanity Check failed');
+      setRunError(err instanceof Error ? err.message : `${automationName} failed`);
     } finally {
       setRunning(false);
       stopRequestedRef.current = false;
@@ -214,7 +223,7 @@ export function DeploymentSanityWorkspace({
     setSavingConfig(true);
     setConfigNotice(null);
     try {
-      const res = await fetch('/api/automations/deployment-sanity-check/config', {
+      const res = await fetch(`${apiBase}/config`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targets, testUser }),
@@ -246,7 +255,7 @@ export function DeploymentSanityWorkspace({
     setSavingConfig(true);
     setConfigNotice(null);
     try {
-      const res = await fetch('/api/automations/deployment-sanity-check/config', {
+      const res = await fetch(`${apiBase}/config`, {
         method: 'DELETE',
       });
       const data = (await res.json()) as { config?: DeploymentSanityConfig };
@@ -254,7 +263,7 @@ export function DeploymentSanityWorkspace({
       setTargets(data.config.targets);
       setTestUser(data.config.testUser);
       setIsDefaultConfig(true);
-      setConfigNotice({ type: 'ok', text: 'Restored default Deployment Sanity targets.' });
+      setConfigNotice({ type: 'ok', text: `Restored default ${automationName} targets.` });
     } catch (err) {
       setConfigNotice({
         type: 'err',
@@ -267,10 +276,9 @@ export function DeploymentSanityWorkspace({
 
   async function handleDeleteReport(runId: string) {
     if (!window.confirm('Delete this saved report permanently?')) return;
-    const res = await fetch(
-      `/api/automations/deployment-sanity-check/reports/${encodeURIComponent(runId)}`,
-      { method: 'DELETE' }
-    );
+    const res = await fetch(`${apiBase}/reports/${encodeURIComponent(runId)}`, {
+      method: 'DELETE',
+    });
     if (res.ok) {
       const remaining = reports.filter((r) => r.runId !== runId);
       setReports(remaining);
@@ -297,17 +305,13 @@ export function DeploymentSanityWorkspace({
               </span>
               <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
                 <Lock className="h-3 w-3" />
-                Isolated: reports/deployment-sanity-check/
+                Isolated: reports/{automationId}/
               </span>
             </div>
             <h1 className="mt-2 text-xl font-bold text-[#112219] sm:text-2xl">
-              Deployment Sanity Check
+              {automationName}
             </h1>
-            <p className="mt-1 max-w-3xl text-sm text-[#5a6d63]">
-              Runs homepage GTM tag verification, Microsoft Clarity &amp; Salesforce Beacon checks
-              on every tested page, and selected live lead form submissions (Get In Touch, Request
-              Callback, Vanantara, and Blog GMLR) via cloud headless Chromium.
-            </p>
+            <p className="mt-1 max-w-3xl text-sm text-[#5a6d63]">{description}</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -404,11 +408,15 @@ export function DeploymentSanityWorkspace({
 
       {activeTab === 'report' &&
         (selectedReport ? (
-          <DeploymentSanityReportView report={selectedReport} />
+          <DeploymentSanityReportView
+            report={selectedReport}
+            showTrackingChecks={automationId !== 'deployment-sanity-check-pp-pages'}
+            showPayloadAndApi={automationId !== 'deployment-sanity-check-pp-pages'}
+          />
         ) : (
           <div className="rounded-2xl border border-[#dfe7e3] bg-white p-10 text-center">
             <p className="text-sm text-[#5a6d63]">
-              No Deployment Sanity Check reports saved yet. Click{' '}
+              No {automationName} reports saved yet. Click{' '}
               <strong>Run Sanity Check</strong> above to run your first cloud check.
             </p>
           </div>
@@ -417,16 +425,14 @@ export function DeploymentSanityWorkspace({
       {activeTab === 'history' && (
         <div className="rounded-2xl border border-[#dfe7e3] bg-white p-5 shadow-xs">
           <h2 className="text-base font-bold text-[#112219]">
-            Deployment Sanity Check Report History
+            {automationName} Report History
           </h2>
           {reports.length === 0 ? (
             <p className="mt-4 text-sm text-[#5a6d63]">No reports saved yet.</p>
           ) : (
             <div className="mt-4 space-y-3">
               {reports.map((item) => {
-                const exportBase = `/api/automations/deployment-sanity-check/reports/${encodeURIComponent(
-                  item.runId
-                )}/export`;
+                const exportBase = `${apiBase}/reports/${encodeURIComponent(item.runId)}/export`;
                 return (
                   <div
                     key={item.runId}

@@ -52,10 +52,22 @@ function splitTimestamp(testedAt?: string): { date: string; time: string } {
   };
 }
 
+function formatResultDetails(details: string, showPayloadAndApi: boolean): string {
+  if (showPayloadAndApi || !details) return details;
+  return details
+    .split(/\r?\n/)
+    .filter((line) => !/^(API status|API response object|Payload check):/i.test(line.trim()))
+    .join('\n');
+}
+
 export function DeploymentSanityReportView({
   report,
+  showTrackingChecks = report.automationId !== 'deployment-sanity-check-pp-pages',
+  showPayloadAndApi = report.automationId !== 'deployment-sanity-check-pp-pages',
 }: {
   report: SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary>;
+  showTrackingChecks?: boolean;
+  showPayloadAndApi?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterOption>('all');
@@ -140,7 +152,11 @@ export function DeploymentSanityReportView({
       </div>
 
       {/* KPI Metrics */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+      <div
+        className={`grid grid-cols-2 gap-3 sm:grid-cols-3 ${
+          showTrackingChecks ? 'lg:grid-cols-4 xl:grid-cols-7' : 'lg:grid-cols-5'
+        }`}
+      >
         <div className="rounded-2xl border border-[#dfe7e3] bg-white p-4">
           <div className="text-xs font-bold uppercase tracking-wider text-[#5a6d63]">
             Total Checks
@@ -174,24 +190,28 @@ export function DeploymentSanityReportView({
           </div>
           <div className="text-xs text-[#5a6d63]">Lead submissions</div>
         </div>
-        <div className="rounded-2xl border border-[#dfe7e3] bg-white p-4">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#0f5132]">
-            Microsoft Clarity
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#112219]">
-            {clarityTotal > 0 ? `${clarityPassed}/${clarityTotal}` : '—'}
-          </div>
-          <div className="text-xs text-[#5a6d63]">ID: ulvpk6eqzz</div>
-        </div>
-        <div className="rounded-2xl border border-[#dfe7e3] bg-white p-4">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#0f5132]">
-            Salesforce Beacon
-          </div>
-          <div className="mt-1.5 text-2xl font-bold text-[#112219]">
-            {beaconTotal > 0 ? `${beaconPassed}/${beaconTotal}` : '—'}
-          </div>
-          <div className="text-xs text-[#5a6d63]">c360a.min.js</div>
-        </div>
+        {showTrackingChecks && (
+          <>
+            <div className="rounded-2xl border border-[#dfe7e3] bg-white p-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#0f5132]">
+                Microsoft Clarity
+              </div>
+              <div className="mt-1.5 text-2xl font-bold text-[#112219]">
+                {clarityTotal > 0 ? `${clarityPassed}/${clarityTotal}` : '—'}
+              </div>
+              <div className="text-xs text-[#5a6d63]">ID: ulvpk6eqzz</div>
+            </div>
+            <div className="rounded-2xl border border-[#dfe7e3] bg-white p-4">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#0f5132]">
+                Salesforce Beacon
+              </div>
+              <div className="mt-1.5 text-2xl font-bold text-[#112219]">
+                {beaconTotal > 0 ? `${beaconPassed}/${beaconTotal}` : '—'}
+              </div>
+              <div className="text-xs text-[#5a6d63]">c360a.min.js</div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Filters */}
@@ -202,7 +222,11 @@ export function DeploymentSanityReportView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search check name, URL, GTM ID, Clarity, Beacon, timestamp, or error..."
+            placeholder={
+              showTrackingChecks
+                ? 'Search check name, URL, GTM ID, Clarity, Beacon, timestamp, or error...'
+                : 'Search check name, URL, sub id, timestamp, or error...'
+            }
             className="w-full rounded-xl border border-[#d4e0da] bg-[#f9fcfa] py-2 pl-9 pr-3 text-sm text-[#112219] outline-none focus:border-[#0f5132]"
           />
         </div>
@@ -214,8 +238,12 @@ export function DeploymentSanityReportView({
               ['failed', 'Failed'],
               ['gtm', 'GTM'],
               ['forms', 'Forms'],
-              ['clarity_failed', 'Clarity Failed'],
-              ['beacon_failed', 'Beacon Failed'],
+              ...(showTrackingChecks
+                ? ([
+                    ['clarity_failed', 'Clarity Failed'],
+                    ['beacon_failed', 'Beacon Failed'],
+                  ] as Array<[FilterOption, string]>)
+                : []),
             ] as Array<[FilterOption, string]>
           ).map(([id, label]) => (
             <button
@@ -245,8 +273,12 @@ export function DeploymentSanityReportView({
                 <th className="min-w-[230px] max-w-[260px] px-3 py-3">Check Name</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3">HTTP</th>
-                <th className="px-3 py-3 whitespace-nowrap">Clarity</th>
-                <th className="px-3 py-3 whitespace-nowrap">Beacon</th>
+                {showTrackingChecks && (
+                  <>
+                    <th className="px-3 py-3 whitespace-nowrap">Clarity</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Beacon</th>
+                  </>
+                )}
                 <th className="w-[120px] px-3 py-3 whitespace-nowrap">Timestamp</th>
                 <th className="min-w-[220px] px-3 py-3">Summary</th>
                 <th className="px-3 py-3 text-right">Details</th>
@@ -293,12 +325,16 @@ export function DeploymentSanityReportView({
                       <td className="px-3 py-3 font-mono text-xs text-[#243b2f]">
                         {row.httpStatus ?? '—'}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <TrackingStatusBadge status={row.clarityStatus} />
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <TrackingStatusBadge status={row.beaconStatus} />
-                      </td>
+                      {showTrackingChecks && (
+                        <>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            <TrackingStatusBadge status={row.clarityStatus} />
+                          </td>
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            <TrackingStatusBadge status={row.beaconStatus} />
+                          </td>
+                        </>
+                      )}
                       <td className="w-[120px] px-3 py-3 font-mono text-[11px] leading-snug text-[#465b50]">
                         <div className="whitespace-nowrap font-semibold text-[#243b2f]">
                           {testedDate}
@@ -310,7 +346,9 @@ export function DeploymentSanityReportView({
                         )}
                       </td>
                       <td className="min-w-[220px] px-3 py-3 text-xs leading-relaxed text-[#314b3d]">
-                        <div className="whitespace-pre-line">{row.details}</div>
+                        <div className="whitespace-pre-line">
+                          {formatResultDetails(row.details, showPayloadAndApi)}
+                        </div>
                         {row.error && (
                           <div className="mt-1 font-medium text-rose-700">{row.error}</div>
                         )}
@@ -332,46 +370,74 @@ export function DeploymentSanityReportView({
                     </tr>
                     {expanded && (
                       <tr className="bg-[#f8fbf9]">
-                        <td colSpan={10} className="px-4 py-4">
+                        <td colSpan={showTrackingChecks ? 10 : 8} className="px-4 py-4">
                           <div className="grid gap-3 md:grid-cols-2">
-                            <div className="rounded-xl border border-[#dfe7e3] bg-white p-3">
-                              <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
-                                Case a1 — Microsoft Clarity (ulvpk6eqzz)
+                            {showTrackingChecks && (
+                              <>
+                                <div className="rounded-xl border border-[#dfe7e3] bg-white p-3">
+                                  <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
+                                    Case a1 — Microsoft Clarity (ulvpk6eqzz)
+                                  </div>
+                                  <div className="mb-1.5">
+                                    <TrackingStatusBadge status={row.clarityStatus} />
+                                  </div>
+                                  <p className="text-xs text-[#243b2f]">
+                                    {row.clarityDetails || 'Not recorded in this report.'}
+                                  </p>
+                                </div>
+                                <div className="rounded-xl border border-[#dfe7e3] bg-white p-3">
+                                  <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
+                                    Case a2 — Salesforce Beacon (c360a.min.js)
+                                  </div>
+                                  <div className="mb-1.5">
+                                    <TrackingStatusBadge status={row.beaconStatus} />
+                                  </div>
+                                  <p className="text-xs text-[#243b2f]">
+                                    {row.beaconDetails || 'Not recorded in this report.'}
+                                  </p>
+                                </div>
+                              </>
+                            )}
+                            {(row.thankYouUrl || !showPayloadAndApi) && (
+                              <div className="rounded-xl border border-[#dfe7e3] bg-white p-3 md:col-span-2">
+                                <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
+                                  Thank-You Page URL &amp; sub id
+                                </div>
+                                <div className="text-xs font-semibold text-[#112219]">
+                                  sub id = {row.subId || row.thankYouId || 'not found'}
+                                </div>
+                                {row.thankYouUrl && (
+                                  <a
+                                    href={row.thankYouUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="mt-0.5 block break-all text-xs text-[#0f5132] underline"
+                                  >
+                                    {row.thankYouUrl}
+                                  </a>
+                                )}
                               </div>
-                              <div className="mb-1.5">
-                                <TrackingStatusBadge status={row.clarityStatus} />
-                              </div>
-                              <p className="text-xs text-[#243b2f]">
-                                {row.clarityDetails || 'Not recorded in this report.'}
-                              </p>
-                            </div>
-                            <div className="rounded-xl border border-[#dfe7e3] bg-white p-3">
-                              <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
-                                Case a2 — Salesforce Beacon (c360a.min.js)
-                              </div>
-                              <div className="mb-1.5">
-                                <TrackingStatusBadge status={row.beaconStatus} />
-                              </div>
-                              <p className="text-xs text-[#243b2f]">
-                                {row.beaconDetails || 'Not recorded in this report.'}
-                              </p>
-                            </div>
-                            <div>
-                              <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
-                                Payload / Form Data
-                              </div>
-                              <pre className="max-h-60 overflow-auto rounded-xl border border-[#dfe7e3] bg-white p-3 font-mono text-[11px] text-[#112219]">
-                                {row.payloadData || 'N/A'}
-                              </pre>
-                            </div>
-                            <div>
-                              <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
-                                API Response
-                              </div>
-                              <pre className="max-h-60 overflow-auto rounded-xl border border-[#dfe7e3] bg-white p-3 font-mono text-[11px] text-[#112219]">
-                                {row.apiResponseData || 'N/A'}
-                              </pre>
-                            </div>
+                            )}
+                            {showPayloadAndApi && (
+                              <>
+                                <div>
+                                  <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
+                                    Payload / Form Data
+                                  </div>
+                                  <pre className="max-h-60 overflow-auto rounded-xl border border-[#dfe7e3] bg-white p-3 font-mono text-[11px] text-[#112219]">
+                                    {row.payloadData || 'N/A'}
+                                  </pre>
+                                </div>
+                                <div>
+                                  <div className="mb-1 text-xs font-bold uppercase text-[#5a6d63]">
+                                    API Response
+                                  </div>
+                                  <pre className="max-h-60 overflow-auto rounded-xl border border-[#dfe7e3] bg-white p-3 font-mono text-[11px] text-[#112219]">
+                                    {row.apiResponseData || 'N/A'}
+                                  </pre>
+                                </div>
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -416,19 +482,21 @@ export function DeploymentSanityReportView({
             >
               {row.url}
             </a>
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#465b50]">
-              <span className="inline-flex items-center gap-1">
-                <strong>Clarity:</strong> <TrackingStatusBadge status={row.clarityStatus} />
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <strong>Beacon:</strong> <TrackingStatusBadge status={row.beaconStatus} />
-              </span>
-            </div>
+            {showTrackingChecks && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#465b50]">
+                <span className="inline-flex items-center gap-1">
+                  <strong>Clarity:</strong> <TrackingStatusBadge status={row.clarityStatus} />
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <strong>Beacon:</strong> <TrackingStatusBadge status={row.beaconStatus} />
+                </span>
+              </div>
+            )}
             <div className="mt-1.5 font-mono text-[11px] text-[#5a6d63]">
               Timestamp: {row.testedAt || '—'}
             </div>
             <pre className="mt-2 whitespace-pre-wrap rounded-xl bg-[#f7faf8] p-2.5 font-sans text-xs text-[#243b2f]">
-              {row.details}
+              {formatResultDetails(row.details, showPayloadAndApi)}
             </pre>
             {row.error && (
               <div className="mt-2 rounded-xl bg-rose-50 p-2.5 text-xs font-medium text-rose-700">

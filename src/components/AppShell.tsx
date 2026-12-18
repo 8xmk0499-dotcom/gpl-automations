@@ -105,7 +105,7 @@ export function AppShell({
             <div className="space-y-1">
               {automations.map((auto) => {
                 const href = `/automations/${auto.id}`;
-                const active = pathname.startsWith(href);
+                const active = pathname === href || pathname.startsWith(`${href}/`);
                 return (
                   <Link
                     key={auto.id}
