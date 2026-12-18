@@ -84,7 +84,10 @@ export default async function AutomationPage({
       | DeploymentSanityConfig
       | LeadFormConfig
     >(automation.id);
-    if (automation.id === 'deployment-sanity-check') {
+    if (
+      automation.id === 'deployment-sanity-check' ||
+      automation.id === 'deployment-sanity-check-pp-pages'
+    ) {
       if (savedCfg && 'targets' in savedCfg && Array.isArray(savedCfg.targets)) {
         deploymentSanityConfig = savedCfg;
         urls = savedCfg.urls || savedCfg.targets.map((t) => t.url);
@@ -125,7 +128,11 @@ export default async function AutomationPage({
     }
   }
 
-  if (automation.id === 'deployment-sanity-check' && !deploymentSanityConfig) {
+  if (
+    (automation.id === 'deployment-sanity-check' ||
+      automation.id === 'deployment-sanity-check-pp-pages') &&
+    !deploymentSanityConfig
+  ) {
     deploymentSanityConfig = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
   }
   if (automation.id === 'lead-form-submission' && !leadFormConfig) {
@@ -150,8 +157,13 @@ export default async function AutomationPage({
           initialStorageMode={storageMode}
           requestedRunId={runId}
         />
-      ) : automation.id === 'deployment-sanity-check' && deploymentSanityConfig ? (
+      ) : (automation.id === 'deployment-sanity-check' ||
+          automation.id === 'deployment-sanity-check-pp-pages') &&
+        deploymentSanityConfig ? (
         <DeploymentSanityWorkspace
+          automationId={automation.id}
+          automationName={automation.name}
+          description={automation.description}
           initialReports={reports}
           initialLatestReport={
             initialLatestReport as SavedAutomationReport<
