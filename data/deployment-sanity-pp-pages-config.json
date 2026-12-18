@@ -1,0 +1,56 @@
+{
+  "targets": [
+    {
+      "id": "pp-godrej-aveline",
+      "suite": "Forms",
+      "name": "Godrej Aveline",
+      "url": "https://www.godrejaveline.com"
+    },
+    {
+      "id": "pp-godrej-brooklyn-avenue",
+      "suite": "Forms",
+      "name": "Godrej Brooklyn Avenue",
+      "url": "https://www.godrej-brooklynavenue.com/"
+    },
+    {
+      "id": "pp-godrej-lakeside-orchard",
+      "suite": "Forms",
+      "name": "Godrej Lakeside Orchard",
+      "url": "https://www.godrej-lakesideorchard.com/"
+    },
+    {
+      "id": "pp-godrej-chennai",
+      "suite": "Forms",
+      "name": "Godrej Chennai",
+      "url": "https://www.godrejchennai.co.in/"
+    },
+    {
+      "id": "pp-azure-godrej",
+      "suite": "Forms",
+      "name": "Azure Godrej",
+      "url": "https://www.azuregodrej.com/"
+    }
+  ],
+  "testUser": {
+    "fullName": "Test User",
+    "email": "test.a@example.com",
+    "phone": "8459281584",
+    "countryCode": "+91",
+    "country": "India",
+    "city": "Mumbai",
+    "message": "Automated test enquiry. Please ignore.",
+    "consent": false,
+    "property": "Godrej Reserve"
+  },
+  "fieldMap": {
+    "fullName": ["name", "full name", "first name", "last name", "txt_firstname", "firstname", "lastname"],
+    "email": ["email", "e-mail", "txt_email"],
+    "phone": ["mobile", "phone", "telephone", "tel", "txt_mobile"],
+    "countryCode": ["country code", "countrycode", "txt_countrycode"],
+    "country": ["country", "txt_country"],
+    "city": ["city", "location"],
+    "message": ["message", "comments", "query"],
+    "consent": ["whatsapp", "consent", "terms", "agree", "updates", "promotions"],
+    "property": ["property", "project", "txt_property", "txt_project", "select_property"]
+  }
+}
