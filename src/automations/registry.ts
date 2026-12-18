@@ -1,5 +1,6 @@
 import { AutomationDefinition, AutomationPublicInfo } from '../lib/automations/types';
 import { deploymentSanityCheckAutomation } from './deployment-sanity-check';
+import { deploymentSanityCheckPpPagesAutomation } from './deployment-sanity-check-pp-pages';
 import { landingPageAnalysisAutomation } from './landing-page-analysis';
 import { leadFormSubmissionAutomation } from './lead-form-submission';
 import { monotypePageAnalysisAutomation } from './monotype-page-analysis';
@@ -22,6 +23,7 @@ const REGISTERED_AUTOMATIONS: Array<AutomationDefinition<any, any, any>> = [
   monotypePageAnalysisAutomation,
   landingPageAnalysisAutomation,
   deploymentSanityCheckAutomation,
+  deploymentSanityCheckPpPagesAutomation,
   leadFormSubmissionAutomation,
 ];
 
