@@ -35,6 +35,8 @@ export interface DeploymentSanityResult {
   apiStatus?: number;
   apiResponseObjectStatus?: 'captured' | 'missing' | 'not-fetched';
   thankYouId?: string;
+  subId?: string;
+  thankYouUrl?: string;
   payloadStatus?: 'passed' | 'failed' | 'not-fetched';
   payloadData?: string;
   apiResponseData?: string;

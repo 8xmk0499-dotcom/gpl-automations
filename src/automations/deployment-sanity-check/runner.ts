@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from 'playwright-core';
 import defaultConfigJson from '../../../data/deployment-sanity-config.json';
 import { formatIstDateTime } from '../../utils/date-format';
 import { createDeploymentSanityBrowserContext, launchDeploymentSanityBrowser } from './browser';
-import { extractLeadId } from './lib/id-extractor';
+import { extractLeadId, extractSubId } from './lib/id-extractor';
 import { LandingPage } from './lib/landing-page';
 import { waitForEnquiryResponses } from './lib/network-capture';
 import { formDataFromPayload, validateSubmittedPayload } from './lib/payload-validation';
@@ -16,7 +16,163 @@ import {
 import { appendCacheBuster } from './lib/url-helpers';
 import type { DeploymentSanityResult, DeploymentSanityTarget } from './types';
 
-const defaultLeadIdParams = ['sub_id', 'id', 'lead_id', 'enquiry_id', 'enquiryId', 'Id'];
+const defaultLeadIdParams = ['sub_id', 'subid', 'subId', 'sub-id', 'id', 'lead_id', 'enquiry_id', 'enquiryId', 'Id'];
+
+export interface DeploymentSanityBatchOptions {
+  includeTrackingChecks?: boolean;
+  includePayloadAndApiChecks?: boolean;
+}
+
+type NavPostAttempt = {
+  status: number;
+  location: string;
+};
+
+function isThankYouPageUrl(url: string): boolean {
+  return /thank[-_ ]?you|thankyou|thanks/i.test(url);
+}
+
+async function collectPageDomDiagnostic(
+  page: Page
+): Promise<{
+  invalidSummary: string;
+  errorText: string;
+  thankText: string;
+}> {
+  return page
+    .evaluate(() => {
+      const isVisible = (el: Element): boolean => {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+          return false;
+        }
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      };
+
+      const invalidEls = Array.from(
+        document.querySelectorAll('form input:invalid, form select:invalid, form textarea:invalid')
+      ) as Array<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>;
+      const invalidLabels = invalidEls
+        .filter((el) => isVisible(el))
+        .slice(0, 3)
+        .map((el) => {
+          const name = el.getAttribute('placeholder') || el.getAttribute('name') || el.type || 'field';
+          const msg = el.validationMessage ? `: ${el.validationMessage}` : '';
+          return `${name}${msg}`;
+        });
+
+      const errorSelectors = [
+        '.error',
+        '.text-danger',
+        '.invalid-feedback',
+        '.help-block',
+        '.form-error',
+        '.alert-danger',
+        '[role="alert"]',
+        '.wpcf7-response-output',
+      ];
+      let errorText = '';
+      for (const sel of errorSelectors) {
+        for (const el of Array.from(document.querySelectorAll(sel))) {
+          if (!isVisible(el)) continue;
+          const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (txt && txt.length >= 3 && txt.length <= 220) {
+            errorText = txt;
+            break;
+          }
+        }
+        if (errorText) break;
+      }
+
+      let thankText = '';
+      const thankMatches = Array.from(
+        document.querySelectorAll('h1, h2, h3, h4, p, div, span, [role="status"]')
+      );
+      for (const el of thankMatches) {
+        if (!isVisible(el) || el.children.length > 3) continue;
+        const txt = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (
+          txt.length >= 8 &&
+          txt.length <= 200 &&
+          /thank\s*you|successfully\s+submitted|enquiry\s+has\s+been\s+submitted|contact\s+you\s+shortly/i.test(
+            txt
+          )
+        ) {
+          thankText = txt;
+          break;
+        }
+      }
+
+      return {
+        invalidSummary: invalidLabels.join('; '),
+        errorText,
+        thankText,
+      };
+    })
+    .catch(() => ({ invalidSummary: '', errorText: '', thankText: '' }));
+}
+
+async function diagnoseMissingSubIdReason(params: {
+  page: Page;
+  outcome: { type: string; url: string };
+  candidateUrls: string[];
+  navPosts: NavPostAttempt[];
+  submitStillClickable: boolean;
+}): Promise<string> {
+  const { page, outcome, candidateUrls, navPosts, submitStillClickable } = params;
+
+  const matchedThankYou = candidateUrls.find((u) => isThankYouPageUrl(u));
+  if (matchedThankYou || outcome.type === 'thankyou-redirect') {
+    const shownUrl = matchedThankYou || outcome.url || page.url();
+    return `Redirected to thank-you page (${shownUrl}), but the sub_id query parameter was missing or empty.`;
+  }
+
+  if (
+    outcome.type === 'other-page-redirect' ||
+    outcome.type === 'same-tab-pdf' ||
+    outcome.type === 'new-tab-brochure'
+  ) {
+    return `Navigated to ${outcome.url || page.url()} (${outcome.type}) instead of a thank-you page with sub_id.`;
+  }
+
+  const domDiag = await collectPageDomDiagnostic(page);
+  const lastPost = navPosts[navPosts.length - 1];
+
+  if (lastPost) {
+    if (lastPost.status >= 400) {
+      return `Form submission POST returned HTTP ${lastPost.status} and did not redirect to a thank-you page.`;
+    }
+    if (lastPost.status >= 300 && lastPost.status < 400) {
+      return `Form submission POST returned HTTP ${lastPost.status}${
+        lastPost.location ? ` (Location: ${lastPost.location})` : ''
+      } without redirecting to a thank-you URL containing sub_id.`;
+    }
+    if (domDiag.errorText) {
+      return `Form submission POST returned HTTP ${lastPost.status} and stayed on the page with error: "${domDiag.errorText}".`;
+    }
+    if (domDiag.thankText) {
+      return `Form submission POST returned HTTP ${lastPost.status} and showed an inline confirmation ("${domDiag.thankText}") without redirecting to a thank-you URL with sub_id.`;
+    }
+    return `Form submission POST returned HTTP ${lastPost.status} and stayed on/reloaded the page without redirecting to thank-you URL with sub_id (backend/CRM likely timed out or failed to generate sub_id).`;
+  }
+
+  if (domDiag.invalidSummary) {
+    return `Client-side field validation prevented submission (${domDiag.invalidSummary}).`;
+  }
+  if (domDiag.errorText) {
+    return `Page displayed validation/submission error: "${domDiag.errorText}".`;
+  }
+  if (domDiag.thankText) {
+    return `Page showed an inline confirmation ("${domDiag.thankText}") without redirecting to a thank-you URL with sub_id.`;
+  }
+  if (submitStillClickable) {
+    return 'Clicking submit did not trigger form submission or redirect within timeout (submit button remained clickable).';
+  }
+  return `No redirect to thank-you page occurred within timeout after submit (page remained at ${
+    page.url() || outcome.url
+  }).`;
+}
 
 function prettyJson(value: unknown): string {
   if (value === undefined || value === null) return 'not fetched';
@@ -60,11 +216,59 @@ async function openPageForCheck(page: Page, url: string): Promise<number | undef
 
 async function pageLooksBlocked(page: Page, status?: number): Promise<boolean> {
   if (status && [401, 403, 407, 423, 429].includes(status)) return true;
-  const title = await page.title().catch(() => '');
-  const bodyText = await page.locator('body').innerText({ timeout: 2_000 }).catch(() => '');
-  return /access denied|forbidden|too many requests|unauthorized|password protected|temporarily blocked/i.test(
-    `${title} ${bodyText}`
-  );
+
+  const info = await page
+    .evaluate(() => {
+      const title = (document.title || '').trim();
+      const bodyText = (document.body ? document.body.innerText : '').trim();
+      const bodyLower = bodyText.toLowerCase();
+      const hasPasswordInput = document.querySelectorAll('input[type="password"]').length > 0;
+      const hasFormOrLeadInput =
+        document.querySelectorAll('form, input[type="email"], input[type="tel"]').length > 0;
+      return {
+        title,
+        bodyLower,
+        bodyLength: bodyText.length,
+        hasPasswordInput,
+        hasFormOrLeadInput,
+      };
+    })
+    .catch(() => ({
+      title: '',
+      bodyLower: '',
+      bodyLength: 0,
+      hasPasswordInput: false,
+      hasFormOrLeadInput: false,
+    }));
+
+  if (
+    /access denied|forbidden|too many requests|401 unauthorized|unauthorized access|password protected|temporarily blocked|attention required/i.test(
+      info.title
+    )
+  ) {
+    return true;
+  }
+
+  const hasPasswordGate =
+    info.bodyLower.includes('enter password to view this page') ||
+    info.bodyLower.includes('enter password to access') ||
+    info.bodyLower.includes('page is password protected') ||
+    info.bodyLower.includes('this site is password protected') ||
+    info.bodyLower.includes('you have exceeded the maximum number of attempts') ||
+    (info.hasPasswordInput &&
+      (info.bodyLower.includes('password') || info.bodyLower.includes('enter code')));
+
+  if (hasPasswordGate) {
+    return true;
+  }
+
+  if (info.bodyLength < 1_500 && !info.hasFormOrLeadInput) {
+    return /access denied|forbidden|too many requests|unauthorized|temporarily blocked|you have been blocked/i.test(
+      info.bodyLower
+    );
+  }
+
+  return false;
 }
 
 async function detectGtmTags(
@@ -161,23 +365,41 @@ async function findEntryPoint(
 async function runGtmCheck(
   context: BrowserContext,
   target: DeploymentSanityTarget,
-  srNo: number
+  srNo: number,
+  includeTrackingChecks = true
 ): Promise<DeploymentSanityResult> {
   const startedMs = Date.now();
   const bustedUrl = appendCacheBuster(target.url);
   const page = await context.newPage();
-  const collector = attachTrackingRequestCollector(page);
+  const collector = includeTrackingChecks ? attachTrackingRequestCollector(page) : undefined;
 
   try {
     const pageStatus = await openPageForCheck(page, bustedUrl);
     const blocked = await pageLooksBlocked(page, pageStatus);
     const gtm = blocked ? { found: false, ids: [], sources: [] } : await detectGtmTags(page);
-    const clarity = blocked
-      ? { status: 'Failed' as const, details: 'Page was blocked/protected before Microsoft Clarity check.' }
-      : await checkMicrosoftClarity(page, collector);
-    const beacon = blocked
-      ? { status: 'Failed' as const, details: 'Page was blocked/protected before Salesforce Beacon check.' }
-      : await checkSalesforceBeacon(page, collector);
+    const trackingFields =
+      includeTrackingChecks && collector
+        ? await (async () => {
+            const clarity = blocked
+              ? {
+                  status: 'Failed' as const,
+                  details: 'Page was blocked/protected before Microsoft Clarity check.',
+                }
+              : await checkMicrosoftClarity(page, collector);
+            const beacon = blocked
+              ? {
+                  status: 'Failed' as const,
+                  details: 'Page was blocked/protected before Salesforce Beacon check.',
+                }
+              : await checkSalesforceBeacon(page, collector);
+            return {
+              clarityStatus: clarity.status,
+              clarityDetails: clarity.details,
+              beaconStatus: beacon.status,
+              beaconDetails: beacon.details,
+            };
+          })()
+        : {};
     const passed = !blocked && gtm.found;
 
     return {
@@ -190,10 +412,7 @@ async function runGtmCheck(
       status: passed ? 'passed' : 'failed',
       httpStatus: pageStatus,
       gtmIds: gtm.ids,
-      clarityStatus: clarity.status,
-      clarityDetails: clarity.details,
-      beaconStatus: beacon.status,
-      beaconDetails: beacon.details,
+      ...trackingFields,
       details: `GTM ID: ${gtm.ids.length ? gtm.ids.join(', ') : 'not found'}`,
       error: blocked
         ? 'Homepage was blocked/protected before GTM check.'
@@ -213,17 +432,21 @@ async function runGtmCheck(
       url: target.url,
       bustedUrl,
       status: 'failed',
-      clarityStatus: 'Failed',
-      clarityDetails: `Microsoft Clarity check could not complete: ${errMsg}`,
-      beaconStatus: 'Failed',
-      beaconDetails: `Salesforce Beacon check could not complete: ${errMsg}`,
+      ...(includeTrackingChecks
+        ? {
+            clarityStatus: 'Failed' as const,
+            clarityDetails: `Microsoft Clarity check could not complete: ${errMsg}`,
+            beaconStatus: 'Failed' as const,
+            beaconDetails: `Salesforce Beacon check could not complete: ${errMsg}`,
+          }
+        : {}),
       details: 'GTM check error',
       error: errMsg,
       durationMs: Date.now() - startedMs,
       testedAt: formatIstDateTime(new Date()),
     };
   } finally {
-    collector.detach();
+    collector?.detach();
     await page.close().catch(() => undefined);
   }
 }
@@ -233,12 +456,14 @@ async function runFormCheck(
   target: DeploymentSanityTarget,
   srNo: number,
   testUser: TestUserPayload,
-  fieldMap: FormFieldMap
+  fieldMap: FormFieldMap,
+  includeTrackingChecks = true,
+  includePayloadAndApiChecks = true
 ): Promise<DeploymentSanityResult> {
   const startedMs = Date.now();
   const bustedUrl = appendCacheBuster(target.url);
   const page = await context.newPage();
-  const collector = attachTrackingRequestCollector(page);
+  const collector = includeTrackingChecks ? attachTrackingRequestCollector(page) : undefined;
 
   const activeTestUser: TestUserPayload = {
     ...testUser,
@@ -254,6 +479,8 @@ async function runFormCheck(
   let payloadData: unknown;
   let formData: Record<string, unknown> | undefined;
   let thankYouId: string | undefined;
+  let subId: string | undefined;
+  let thankYouUrl: string | undefined;
   let payloadStatus: 'passed' | 'failed' | 'not-fetched' = 'not-fetched';
   let clarityStatus: 'Passed' | 'Failed' = 'Failed';
   let clarityDetails = 'Microsoft Clarity check did not run.';
@@ -278,13 +505,15 @@ async function runFormCheck(
 
     await page.waitForTimeout(target.homepageNavForm ? 2_000 : 7_000);
 
-    const clarity = await checkMicrosoftClarity(page, collector);
-    clarityStatus = clarity.status;
-    clarityDetails = clarity.details;
+    if (includeTrackingChecks && collector) {
+      const clarity = await checkMicrosoftClarity(page, collector);
+      clarityStatus = clarity.status;
+      clarityDetails = clarity.details;
 
-    const beacon = await checkSalesforceBeacon(page, collector);
-    beaconStatus = beacon.status;
-    beaconDetails = beacon.details;
+      const beacon = await checkSalesforceBeacon(page, collector);
+      beaconStatus = beacon.status;
+      beaconDetails = beacon.details;
+    }
 
     const landingPage = new LandingPage(page);
     let entryPoint = await findEntryPoint(landingPage, target);
@@ -310,67 +539,161 @@ async function runFormCheck(
       }
     }
 
-    const outcomePromise = waitForPostSubmitOutcome(page, context, bustedUrl, 12_000);
-    const captures = await waitForEnquiryResponses(
-      page,
-      async () => {
-        await landingPage.submitLeadForm(entryPoint);
-        formSubmitted = true;
-      },
-      process.env.ENQUIRY_API_PATH || '/api/enquiry',
-      18_000,
-      3_500
-    );
+    let submitControl: Awaited<ReturnType<LandingPage['submitLeadForm']>>;
+    let captures: Awaited<ReturnType<typeof waitForEnquiryResponses>> = [];
+    const navPosts: NavPostAttempt[] = [];
+    const navPostListener = (res: {
+      request: () => { isNavigationRequest: () => boolean; method: () => string };
+      status: () => number;
+      headers: () => Record<string, string>;
+    }) => {
+      if (res.request().isNavigationRequest() && res.request().method() === 'POST') {
+        navPosts.push({
+          status: res.status(),
+          location: res.headers()['location'] || '',
+        });
+      }
+    };
+    page.on('response', navPostListener);
 
-    const firstCapture = captures[0];
-    apiStatus = firstCapture?.responseStatus;
-    if (firstCapture) {
-      payloadData = firstCapture.requestPayload;
-      formData = formDataFromPayload(firstCapture.requestPayload);
-      apiResponseObject = firstCapture.responseBody;
-      apiResponseObjectStatus =
-        firstCapture.responseBody &&
-        (typeof firstCapture.responseBody !== 'object' ||
-          Object.keys(firstCapture.responseBody as Record<string, unknown>).length)
-          ? 'captured'
-          : 'missing';
-      const validation = validateSubmittedPayload(
-        firstCapture.requestPayload,
-        payloadFromFilledData(activeTestUser, fillResult),
-        filledKinds(fillResult)
-      );
-      payloadStatus = Object.keys(formData).length ? validation.status : 'not-fetched';
-      if (validation.status === 'failed') {
-        errorMsg = `Payload mismatch/missing fields: ${[
-          ...validation.missingFields,
-          ...validation.mismatchFields,
-        ].join(', ')}.`;
+    let outcome;
+    try {
+      const outcomePromise = waitForPostSubmitOutcome(page, context, bustedUrl, 15_000);
+
+      if (includePayloadAndApiChecks) {
+        captures = await waitForEnquiryResponses(
+          page,
+          async () => {
+            submitControl = await landingPage.submitLeadForm(entryPoint);
+            formSubmitted = true;
+          },
+          process.env.ENQUIRY_API_PATH || '/api/enquiry',
+          18_000,
+          3_500
+        );
+      } else {
+        submitControl = await landingPage.submitLeadForm(entryPoint);
+        formSubmitted = true;
+      }
+
+      outcome = await outcomePromise;
+      if (
+        captures.length === 0 &&
+        outcome.type === 'no-outcome' &&
+        (await landingPage.isSubmitStillClickable(submitControl))
+      ) {
+        const retryOutcomePromise = waitForPostSubmitOutcome(page, context, bustedUrl, 12_000);
+        if (includePayloadAndApiChecks) {
+          captures = await waitForEnquiryResponses(
+            page,
+            async () => {
+              await landingPage.submitLeadFormFallback(entryPoint);
+            },
+            process.env.ENQUIRY_API_PATH || '/api/enquiry',
+            12_000,
+            2_500
+          );
+        } else {
+          await landingPage.submitLeadFormFallback(entryPoint);
+        }
+        outcome = await retryOutcomePromise;
+      }
+    } finally {
+      page.off('response', navPostListener);
+    }
+
+    if (includePayloadAndApiChecks) {
+      const firstCapture = captures[0];
+      apiStatus = firstCapture?.responseStatus;
+      if (firstCapture) {
+        payloadData = firstCapture.requestPayload;
+        formData = formDataFromPayload(firstCapture.requestPayload);
+        apiResponseObject = firstCapture.responseBody;
+        apiResponseObjectStatus =
+          firstCapture.responseBody &&
+          (typeof firstCapture.responseBody !== 'object' ||
+            Object.keys(firstCapture.responseBody as Record<string, unknown>).length)
+            ? 'captured'
+            : apiStatus && apiStatus >= 300 && apiStatus < 400
+              ? 'not-fetched'
+              : 'missing';
+        if (Object.keys(formData).length > 0) {
+          const validation = validateSubmittedPayload(
+            firstCapture.requestPayload,
+            payloadFromFilledData(activeTestUser, fillResult),
+            filledKinds(fillResult)
+          );
+          payloadStatus = validation.status;
+          if (validation.status === 'failed') {
+            errorMsg = `Payload mismatch/missing fields: ${[
+              ...validation.missingFields,
+              ...validation.mismatchFields,
+            ].join(', ')}.`;
+          }
+        } else {
+          payloadStatus = 'not-fetched';
+        }
       }
     }
 
-    const outcome = await outcomePromise;
-    if (outcome.type === 'thankyou-redirect') {
-      thankYouId = extractLeadId(outcome.url, target.leadIdParamNames || defaultLeadIdParams);
-    } else {
-      thankYouId = extractLeadId(page.url(), target.leadIdParamNames || defaultLeadIdParams);
+    await outcome.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => undefined);
+    await outcome.page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
+
+    const candidateUrls = Array.from(
+      new Set([outcome.page.url(), outcome.url, page.url()].filter(Boolean))
+    );
+    const paramNames = target.leadIdParamNames || defaultLeadIdParams;
+    for (const candidateUrl of candidateUrls) {
+      if (!subId) {
+        const extractedSub = extractSubId(candidateUrl);
+        if (extractedSub) {
+          subId = extractedSub;
+          thankYouUrl = candidateUrl;
+        }
+      }
+      if (!thankYouId) {
+        const extractedLead = extractLeadId(candidateUrl, paramNames);
+        if (extractedLead) {
+          thankYouId = extractedLead;
+          if (!thankYouUrl) thankYouUrl = candidateUrl;
+        }
+      }
+    }
+    if (!thankYouUrl && outcome.type === 'thankyou-redirect') {
+      thankYouUrl = outcome.page.url() || outcome.url;
+    }
+    if (subId && !thankYouId) {
+      thankYouId = subId;
     }
 
-    if (!captures.length && !thankYouId) {
-      throw new Error('No lead API was captured, and no thank-you page ID was found.');
-    }
-    if (apiStatus && apiStatus >= 400) {
-      throw new Error(`Lead API returned HTTP ${apiStatus}.`);
+    if (includePayloadAndApiChecks) {
+      if (!captures.length && !thankYouId) {
+        throw new Error('No lead API was captured, and no thank-you page ID was found.');
+      }
+      if (apiStatus && apiStatus >= 400) {
+        throw new Error(`Lead API returned HTTP ${apiStatus}.`);
+      }
+    } else if (!subId) {
+      const submitStillClickable = await landingPage.isSubmitStillClickable(submitControl);
+      const reason = await diagnoseMissingSubIdReason({
+        page,
+        outcome,
+        candidateUrls,
+        navPosts,
+        submitStillClickable,
+      });
+      throw new Error(`sub id was not found on the thank-you page URL. Reason: ${reason}`);
     }
   } catch (err) {
     errorMsg = errorMsg || (err instanceof Error ? err.message : 'Form submission check failed');
   } finally {
-    collector.detach();
+    collector?.detach();
     await page.close().catch(() => undefined);
   }
 
-  const hasSubmissionProof = Boolean(
-    thankYouId || (apiStatus && apiStatus >= 200 && apiStatus < 300)
-  );
+  const hasSubmissionProof = includePayloadAndApiChecks
+    ? Boolean(thankYouId || (apiStatus && apiStatus >= 200 && apiStatus < 300))
+    : Boolean(subId);
   const passed = formFound && formSubmitted && hasSubmissionProof && !errorMsg;
 
   return {
@@ -382,32 +705,46 @@ async function runFormCheck(
     bustedUrl,
     status: passed ? 'passed' : 'failed',
     httpStatus: pageStatus,
-    clarityStatus,
-    clarityDetails,
-    beaconStatus,
-    beaconDetails,
+    ...(includeTrackingChecks
+      ? {
+          clarityStatus,
+          clarityDetails,
+          beaconStatus,
+          beaconDetails,
+        }
+      : {}),
     formFound,
     formSubmitted,
-    apiStatus,
-    apiResponseObjectStatus,
     thankYouId: thankYouId || undefined,
-    payloadStatus,
+    subId: subId || undefined,
+    thankYouUrl: thankYouUrl || undefined,
+    ...(includePayloadAndApiChecks
+      ? {
+          apiStatus,
+          apiResponseObjectStatus,
+          payloadStatus,
+          payloadData: [
+            'Parsed formData:',
+            prettyJson(formData),
+            '',
+            'Full payload data:',
+            prettyJson(payloadData),
+          ].join('\n'),
+          apiResponseData: prettyJson(apiResponseObject),
+        }
+      : {}),
     details: [
       `Form found: ${formFound ? 'yes' : 'no'}`,
       `Form submitted: ${formSubmitted ? 'yes' : 'no'}`,
-      `API status: ${apiStatus ?? 'not fetched'}`,
-      `API response object: ${apiResponseObjectStatus}`,
-      `Thank-you ID: ${thankYouId || 'not found'}`,
-      `Payload check: ${payloadStatus}`,
+      ...(includePayloadAndApiChecks
+        ? [
+            `API status: ${apiStatus ?? 'not fetched'}`,
+            `API response object: ${apiResponseObjectStatus}`,
+          ]
+        : []),
+      `sub id = ${(includePayloadAndApiChecks ? subId || thankYouId : subId) || 'not found'}`,
+      ...(includePayloadAndApiChecks ? [`Payload check: ${payloadStatus}`] : []),
     ].join('\n'),
-    payloadData: [
-      'Parsed formData:',
-      prettyJson(formData),
-      '',
-      'Full payload data:',
-      prettyJson(payloadData),
-    ].join('\n'),
-    apiResponseData: prettyJson(apiResponseObject),
     error: errorMsg || '',
     durationMs: Date.now() - startedMs,
     testedAt: formatIstDateTime(new Date()),
@@ -418,8 +755,11 @@ export async function runDeploymentSanityBatch(
   targets: DeploymentSanityTarget[],
   startSrNo = 1,
   testUser?: TestUserPayload,
-  fieldMap?: FormFieldMap
+  fieldMap?: FormFieldMap,
+  options?: DeploymentSanityBatchOptions
 ): Promise<DeploymentSanityResult[]> {
+  const includeTrackingChecks = options?.includeTrackingChecks !== false;
+  const includePayloadAndApiChecks = options?.includePayloadAndApiChecks !== false;
   const effectiveUser =
     testUser || (defaultConfigJson.testUser as TestUserPayload);
   const effectiveFieldMap =
@@ -434,10 +774,18 @@ export async function runDeploymentSanityBatch(
       const target = targets[idx];
       const srNo = startSrNo + idx;
       if (target.suite === 'GTM') {
-        results.push(await runGtmCheck(context, target, srNo));
+        results.push(await runGtmCheck(context, target, srNo, includeTrackingChecks));
       } else {
         results.push(
-          await runFormCheck(context, target, srNo, effectiveUser, effectiveFieldMap)
+          await runFormCheck(
+            context,
+            target,
+            srNo,
+            effectiveUser,
+            effectiveFieldMap,
+            includeTrackingChecks,
+            includePayloadAndApiChecks
+          )
         );
       }
     }

@@ -45,8 +45,23 @@ export function buildDeploymentSanitySummary(
   };
 }
 
+export interface DeploymentSanityExportOptions {
+  includePayloadAndApi?: boolean;
+}
+
+function hasPayloadAndApiData(results: DeploymentSanityResult[]): boolean {
+  return results.some(
+    (r) =>
+      r.payloadData !== undefined ||
+      r.apiResponseData !== undefined ||
+      r.apiStatus !== undefined ||
+      r.payloadStatus !== undefined
+  );
+}
+
 export async function buildDeploymentSanityExcelBuffer(
-  results: DeploymentSanityResult[]
+  results: DeploymentSanityResult[],
+  options?: DeploymentSanityExportOptions
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'GPL Deployment Sanity Check Automation';
@@ -58,21 +73,45 @@ export async function buildDeploymentSanityExcelBuffer(
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 
-  worksheet.columns = [
+  const includeTrackingCols = results.some(
+    (r) => r.clarityStatus !== undefined || r.beaconStatus !== undefined
+  );
+  const includePayloadAndApiCols =
+    options?.includePayloadAndApi ?? hasPayloadAndApiData(results);
+
+  const columns: Array<{ header: string; key: string; width: number }> = [
     { header: 'Sr. No.', key: 'srNo', width: 10 },
     { header: 'Suite', key: 'suite', width: 12 },
     { header: 'Check Name', key: 'name', width: 30 },
     { header: 'URL', key: 'url', width: 48 },
     { header: 'Status', key: 'status', width: 14 },
     { header: 'HTTP Status', key: 'httpStatus', width: 14 },
-    { header: 'Microsoft Clarity', key: 'clarityStatus', width: 18 },
-    { header: 'Salesforce Beacon', key: 'beaconStatus', width: 20 },
-    { header: 'API Status', key: 'apiStatus', width: 14 },
+  ];
+  if (includeTrackingCols) {
+    columns.push(
+      { header: 'Microsoft Clarity', key: 'clarityStatus', width: 18 },
+      { header: 'Salesforce Beacon', key: 'beaconStatus', width: 20 }
+    );
+  }
+  if (includePayloadAndApiCols) {
+    columns.push({ header: 'API Status', key: 'apiStatus', width: 14 });
+  }
+  columns.push(
     { header: 'Thank-You ID', key: 'thankYouId', width: 22 },
     { header: 'Timestamp', key: 'testedAt', width: 28 },
     { header: 'Details', key: 'details', width: 42 },
-    { header: 'Error', key: 'error', width: 40 },
-  ];
+    { header: 'Error', key: 'error', width: 40 }
+  );
+
+  worksheet.columns = columns;
+  const detailsCol = columns.findIndex((c) => c.key === 'details') + 1;
+  const errorCol = columns.findIndex((c) => c.key === 'error') + 1;
+  const clarityCol = includeTrackingCols
+    ? columns.findIndex((c) => c.key === 'clarityStatus') + 1
+    : -1;
+  const beaconCol = includeTrackingCols
+    ? columns.findIndex((c) => c.key === 'beaconStatus') + 1
+    : -1;
 
   const headerRow = worksheet.getRow(1);
   headerRow.height = 32;
@@ -89,21 +128,27 @@ export async function buildDeploymentSanityExcelBuffer(
   });
 
   results.forEach((r, idx) => {
-    const row = worksheet.addRow({
+    const rowData: Record<string, unknown> = {
       srNo: r.srNo ?? idx + 1,
       suite: r.suite,
       name: r.name,
       url: r.url,
       status: r.status.toUpperCase(),
       httpStatus: r.httpStatus ?? '',
-      clarityStatus: r.clarityStatus ?? 'N/A',
-      beaconStatus: r.beaconStatus ?? 'N/A',
-      apiStatus: r.apiStatus ?? '',
-      thankYouId: r.thankYouId ?? '',
+      thankYouId: r.subId || r.thankYouId || '',
       testedAt: r.testedAt ?? '',
       details: r.details,
       error: r.error ?? '',
-    });
+    };
+    if (includePayloadAndApiCols) {
+      rowData.apiStatus = r.apiStatus ?? '';
+    }
+    if (includeTrackingCols) {
+      rowData.clarityStatus = r.clarityStatus ?? 'N/A';
+      rowData.beaconStatus = r.beaconStatus ?? 'N/A';
+    }
+
+    const row = worksheet.addRow(rowData);
 
     row.height = 34;
     const isEven = idx % 2 === 0;
@@ -122,7 +167,7 @@ export async function buildDeploymentSanityExcelBuffer(
         fgColor: { argb: isEven ? 'FFFFFFFF' : 'FFF8FAFC' },
       };
 
-      if (colNumber === 3 || colNumber === 4 || colNumber === 12 || colNumber === 13) {
+      if (colNumber === 3 || colNumber === 4 || colNumber === detailsCol || colNumber === errorCol) {
         cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -141,8 +186,8 @@ export async function buildDeploymentSanityExcelBuffer(
         }
       }
 
-      if (colNumber === 7 || colNumber === 8) {
-        const val = colNumber === 7 ? r.clarityStatus : r.beaconStatus;
+      if (includeTrackingCols && (colNumber === clarityCol || colNumber === beaconCol)) {
+        const val = colNumber === clarityCol ? r.clarityStatus : r.beaconStatus;
         if (val === 'Passed') {
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF166534' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
@@ -158,25 +203,29 @@ export async function buildDeploymentSanityExcelBuffer(
   return Buffer.from(arrayBuffer);
 }
 
-export function buildDeploymentSanityCsvString(results: DeploymentSanityResult[]): string {
-  const header = [
+export function buildDeploymentSanityCsvString(
+  results: DeploymentSanityResult[],
+  options?: DeploymentSanityExportOptions
+): string {
+  const includeTrackingCols = results.some(
+    (r) => r.clarityStatus !== undefined || r.beaconStatus !== undefined
+  );
+  const includePayloadAndApiCols =
+    options?.includePayloadAndApi ?? hasPayloadAndApiData(results);
+  const headerFields = [
     'suite',
     'name',
     'url',
     'status',
     'http status',
-    'microsoft clarity',
-    'salesforce beacon',
+    ...(includeTrackingCols ? ['microsoft clarity', 'salesforce beacon'] : []),
     'timestamp',
     'details',
-    'clarity details',
-    'beacon details',
-    'payload/formData',
-    'api response',
+    ...(includeTrackingCols ? ['clarity details', 'beacon details'] : []),
+    ...(includePayloadAndApiCols ? ['payload/formData', 'api response'] : []),
     'error',
-  ]
-    .map(csvCell)
-    .join(',');
+  ];
+  const header = headerFields.map(csvCell).join(',');
 
   const lines = results.map((row) =>
     [
@@ -185,14 +234,15 @@ export function buildDeploymentSanityCsvString(results: DeploymentSanityResult[]
       row.url,
       row.status,
       row.httpStatus ?? '',
-      row.clarityStatus ?? 'N/A',
-      row.beaconStatus ?? 'N/A',
+      ...(includeTrackingCols
+        ? [row.clarityStatus ?? 'N/A', row.beaconStatus ?? 'N/A']
+        : []),
       row.testedAt ?? '',
       row.details ?? '',
-      row.clarityDetails ?? '',
-      row.beaconDetails ?? '',
-      row.payloadData ?? '',
-      row.apiResponseData ?? '',
+      ...(includeTrackingCols ? [row.clarityDetails ?? '', row.beaconDetails ?? ''] : []),
+      ...(includePayloadAndApiCols
+        ? [row.payloadData ?? '', row.apiResponseData ?? '']
+        : []),
       row.error ?? '',
     ]
       .map(csvCell)
@@ -214,8 +264,14 @@ function trackingBadgeHtml(status?: 'Passed' | 'Failed', details?: string): stri
 export function buildDeploymentSanityHtmlString(
   results: DeploymentSanityResult[],
   summary: DeploymentSanitySummary,
-  runId: string
+  runId: string,
+  options?: DeploymentSanityExportOptions
 ): string {
+  const includeTrackingCols = results.some(
+    (r) => r.clarityStatus !== undefined || r.beaconStatus !== undefined
+  );
+  const includePayloadAndApiCols =
+    options?.includePayloadAndApi ?? hasPayloadAndApiData(results);
   const htmlRows = results
     .map(
       (row) => `
@@ -225,12 +281,20 @@ export function buildDeploymentSanityHtmlString(
       <td><a href="${escapeHtml(row.url)}" target="_blank" rel="noreferrer">${escapeHtml(row.url)}</a></td>
       <td><span class="badge ${escapeHtml(row.status)}">${escapeHtml(row.status.toUpperCase())}</span></td>
       <td>${escapeHtml(String(row.httpStatus ?? ''))}</td>
-      <td>${trackingBadgeHtml(row.clarityStatus, row.clarityDetails)}</td>
-      <td>${trackingBadgeHtml(row.beaconStatus, row.beaconDetails)}</td>
+      ${
+        includeTrackingCols
+          ? `<td>${trackingBadgeHtml(row.clarityStatus, row.clarityDetails)}</td>
+      <td>${trackingBadgeHtml(row.beaconStatus, row.beaconDetails)}</td>`
+          : ''
+      }
       <td>${escapeHtml(row.testedAt ?? '')}</td>
       <td>${row.details ? `<details><summary>Open details</summary><pre>${escapeHtml(row.details)}</pre></details>` : ''}</td>
-      <td>${row.payloadData ? `<details><summary>View payload/formData</summary><pre>${escapeHtml(row.payloadData)}</pre></details>` : ''}</td>
-      <td>${row.apiResponseData ? `<details><summary>View API response</summary><pre>${escapeHtml(row.apiResponseData)}</pre></details>` : ''}</td>
+      ${
+        includePayloadAndApiCols
+          ? `<td>${row.payloadData ? `<details><summary>View payload/formData</summary><pre>${escapeHtml(row.payloadData)}</pre></details>` : ''}</td>
+      <td>${row.apiResponseData ? `<details><summary>View API response</summary><pre>${escapeHtml(row.apiResponseData)}</pre></details>` : ''}</td>`
+          : ''
+      }
       <td>${row.error ? `<details open><summary>Error</summary><pre>${escapeHtml(row.error)}</pre></details>` : ''}</td>
     </tr>`
     )
@@ -279,7 +343,11 @@ export function buildDeploymentSanityHtmlString(
 <body>
   <header>
     <h1>Deployment Sanity Check Report</h1>
-    <p>Run ID: ${escapeHtml(runId)} • Generated ${escapeHtml(summary.generatedAt)}. Includes GTM, Microsoft Clarity, Salesforce Beacon, and selected form submission checks.</p>
+    <p>Run ID: ${escapeHtml(runId)} • Generated ${escapeHtml(summary.generatedAt)}. ${
+      includeTrackingCols
+        ? 'Includes GTM, Microsoft Clarity, Salesforce Beacon, and selected form submission checks.'
+        : 'Includes selected form submission, thank-you page sub_id, and GTM checks.'
+    }</p>
   </header>
   <main>
     <section class="summary">
@@ -300,12 +368,20 @@ export function buildDeploymentSanityHtmlString(
             <th>URL</th>
             <th>Status</th>
             <th>HTTP</th>
-            <th>Microsoft Clarity</th>
-            <th>Salesforce Beacon</th>
+            ${
+              includeTrackingCols
+                ? `<th>Microsoft Clarity</th>
+            <th>Salesforce Beacon</th>`
+                : ''
+            }
             <th>Timestamp</th>
             <th>Details</th>
-            <th>Payload / formData</th>
-            <th>API Response</th>
+            ${
+              includePayloadAndApiCols
+                ? `<th>Payload / formData</th>
+            <th>API Response</th>`
+                : ''
+            }
             <th>Error</th>
           </tr>
         </thead>

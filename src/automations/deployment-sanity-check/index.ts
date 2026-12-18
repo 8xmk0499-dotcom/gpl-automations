@@ -161,7 +161,8 @@ export function assembleDeploymentSanityReport(
   results: DeploymentSanityResult[],
   startedDate: Date,
   triggeredBy: 'dashboard' | 'api' | 'cron' = 'dashboard',
-  targetsUsed?: DeploymentSanityTarget[]
+  targetsUsed?: DeploymentSanityTarget[],
+  automationMeta?: { automationId: string; automationName: string }
 ): SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary> {
   const completedDate = new Date();
   const sortedResults = [...results]
@@ -172,12 +173,14 @@ export function assembleDeploymentSanityReport(
   const summary = buildDeploymentSanitySummary(sortedResults, generatedAt);
   const shortHex = crypto.randomBytes(2).toString('hex');
   const runId = `${formatIstFileTimestamp(completedDate)}_${shortHex}`;
+  const automationId = automationMeta?.automationId || 'deployment-sanity-check';
+  const automationName = automationMeta?.automationName || 'Deployment Sanity Check';
 
   return {
     version: 1,
     runId,
-    automationId: 'deployment-sanity-check',
-    automationName: 'Deployment Sanity Check',
+    automationId,
+    automationName,
     startedAt: startedDate.toISOString(),
     completedAt: completedDate.toISOString(),
     runDateTimeIst: generatedAt,
@@ -194,107 +197,147 @@ export function assembleDeploymentSanityReport(
   };
 }
 
-export const deploymentSanityCheckAutomation: AutomationDefinition<
+export interface DeploymentSanityAutomationOptions {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  includeTrackingChecks?: boolean;
+  includePayloadAndApiChecks?: boolean;
+  defaultConfigData?: {
+    targets: unknown;
+    testUser: unknown;
+    fieldMap?: unknown;
+  };
+}
+
+export function createDeploymentSanityAutomation(
+  options: DeploymentSanityAutomationOptions
+): AutomationDefinition<
   DeploymentSanityConfig,
   DeploymentSanityResult,
   DeploymentSanitySummary
-> = {
+> {
+  const baseConfig = options.defaultConfigData || defaultConfigJson;
+  const includeTrackingChecks = options.includeTrackingChecks !== false;
+  const includePayloadAndApiChecks = options.includePayloadAndApiChecks !== false;
+
+  return {
+    id: options.id,
+    name: options.name,
+    shortName: options.shortName,
+    description: options.description,
+    category: 'Release & Lead Sanity',
+    icon: 'bot',
+    status: 'active',
+    exportFormats: ['xlsx', 'html', 'csv', 'json'],
+    supportsBatchRun: true,
+    supportsConfigEdit: true,
+
+    async getDefaultConfig(): Promise<DeploymentSanityConfig> {
+      const targets = cleanTargets(baseConfig.targets);
+      return {
+        targets,
+        testUser: cleanTestUser(baseConfig.testUser),
+        fieldMap: (baseConfig.fieldMap as FormFieldMap | undefined) || (defaultConfigJson.fieldMap as FormFieldMap),
+        urls: targets.map((t) => t.url),
+      };
+    },
+
+    validateConfig(raw: unknown): DeploymentSanityConfig {
+      const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      const targets = cleanTargets(obj.targets);
+      if (targets.length === 0) {
+        throw new Error('Please configure at least one valid GTM or Form sanity check target.');
+      }
+      return {
+        targets,
+        testUser: cleanTestUser(obj.testUser),
+        fieldMap:
+          (obj.fieldMap as FormFieldMap | undefined) ||
+          (baseConfig.fieldMap as FormFieldMap | undefined) ||
+          (defaultConfigJson.fieldMap as FormFieldMap),
+        urls: targets.map((t) => t.url),
+      };
+    },
+
+    async run(config, runOptions) {
+      const startedAt = new Date();
+      const targets = cleanTargets(config.targets);
+      const results = await runDeploymentSanityBatch(
+        targets,
+        1,
+        config.testUser,
+        config.fieldMap,
+        { includeTrackingChecks, includePayloadAndApiChecks }
+      );
+      return assembleDeploymentSanityReport(
+        results,
+        startedAt,
+        runOptions?.triggeredBy || 'dashboard',
+        targets,
+        { automationId: options.id, automationName: options.name }
+      );
+    },
+
+    buildMetrics: buildDeploymentSanityMetrics,
+
+    async exportReport(
+      report: SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary>,
+      format: AutomationExportFormat
+    ): Promise<ExportedFile> {
+      const baseName = `${options.id}-${report.runId}`;
+
+      const exportOptions = { includePayloadAndApi: includePayloadAndApiChecks };
+
+      if (format === 'xlsx') {
+        const buffer = await buildDeploymentSanityExcelBuffer(report.results, exportOptions);
+        return {
+          body: buffer,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          filename: `${baseName}.xlsx`,
+        };
+      }
+
+      if (format === 'html') {
+        const html = buildDeploymentSanityHtmlString(
+          report.results,
+          report.summary,
+          report.runId,
+          exportOptions
+        );
+        return {
+          body: html,
+          contentType: 'text/html; charset=utf-8',
+          filename: `${baseName}.html`,
+        };
+      }
+
+      if (format === 'csv') {
+        return {
+          body: buildDeploymentSanityCsvString(report.results, exportOptions),
+          contentType: 'text/csv; charset=utf-8',
+          filename: `${baseName}.csv`,
+        };
+      }
+
+      return {
+        body: JSON.stringify(report, null, 2),
+        contentType: 'application/json; charset=utf-8',
+        filename: `${baseName}.json`,
+      };
+    },
+  };
+}
+
+export const deploymentSanityCheckAutomation = createDeploymentSanityAutomation({
   id: 'deployment-sanity-check',
   name: 'Deployment Sanity Check',
   shortName: 'Deployment Sanity',
   description:
     'Runs homepage Google Tag Manager (GTM) validation, Microsoft Clarity & Salesforce Beacon tracking checks across every tested page, and selected lead form submission checks (Get In Touch, Request Callback, Vanantara, and Blog GMLR) via headless Chromium.',
-  category: 'Release & Lead Sanity',
-  icon: 'bot',
-  status: 'active',
-  exportFormats: ['xlsx', 'html', 'csv', 'json'],
-  supportsBatchRun: true,
-  supportsConfigEdit: true,
-
-  async getDefaultConfig(): Promise<DeploymentSanityConfig> {
-    const targets = cleanTargets(defaultConfigJson.targets);
-    return {
-      targets,
-      testUser: cleanTestUser(defaultConfigJson.testUser),
-      fieldMap: defaultConfigJson.fieldMap as FormFieldMap,
-      urls: targets.map((t) => t.url),
-    };
-  },
-
-  validateConfig(raw: unknown): DeploymentSanityConfig {
-    const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-    const targets = cleanTargets(obj.targets);
-    if (targets.length === 0) {
-      throw new Error('Please configure at least one valid GTM or Form sanity check target.');
-    }
-    return {
-      targets,
-      testUser: cleanTestUser(obj.testUser),
-      fieldMap:
-        (obj.fieldMap as FormFieldMap | undefined) ||
-        (defaultConfigJson.fieldMap as FormFieldMap),
-      urls: targets.map((t) => t.url),
-    };
-  },
-
-  async run(config, options) {
-    const startedAt = new Date();
-    const targets = cleanTargets(config.targets);
-    const results = await runDeploymentSanityBatch(
-      targets,
-      1,
-      config.testUser,
-      config.fieldMap
-    );
-    return assembleDeploymentSanityReport(
-      results,
-      startedAt,
-      options?.triggeredBy || 'dashboard',
-      targets
-    );
-  },
-
-  buildMetrics: buildDeploymentSanityMetrics,
-
-  async exportReport(
-    report: SavedAutomationReport<DeploymentSanityResult, DeploymentSanitySummary>,
-    format: AutomationExportFormat
-  ): Promise<ExportedFile> {
-    const baseName = `deployment-sanity-check-${report.runId}`;
-
-    if (format === 'xlsx') {
-      const buffer = await buildDeploymentSanityExcelBuffer(report.results);
-      return {
-        body: buffer,
-        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        filename: `${baseName}.xlsx`,
-      };
-    }
-
-    if (format === 'html') {
-      const html = buildDeploymentSanityHtmlString(report.results, report.summary, report.runId);
-      return {
-        body: html,
-        contentType: 'text/html; charset=utf-8',
-        filename: `${baseName}.html`,
-      };
-    }
-
-    if (format === 'csv') {
-      return {
-        body: buildDeploymentSanityCsvString(report.results),
-        contentType: 'text/csv; charset=utf-8',
-        filename: `${baseName}.csv`,
-      };
-    }
-
-    return {
-      body: JSON.stringify(report, null, 2),
-      contentType: 'application/json; charset=utf-8',
-      filename: `${baseName}.json`,
-    };
-  },
-};
+  defaultConfigData: defaultConfigJson,
+});
 
 export type {
   DeploymentSanityConfig,
