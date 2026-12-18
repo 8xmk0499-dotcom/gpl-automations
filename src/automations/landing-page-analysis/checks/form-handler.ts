@@ -207,19 +207,39 @@ export function extractPayloadNameFields(
   return null;
 }
 
+const SUB_ID_PARAM_NAMES = ['sub_id', 'subid', 'sub-id'];
+const INVALID_SUB_ID_VALUES = new Set(['', 'undefined', 'null', 'nan', 'none', 'false']);
+
 export function extractSubIdFromUrl(url?: string): { present: boolean; value: string } {
   if (!url) return { present: false, value: '' };
   try {
     const parsed = new URL(url);
-    for (const [k, v] of parsed.searchParams.entries()) {
-      if (k.toLowerCase() === 'sub_id') {
-        return { present: true, value: v.trim() };
+    const paramLists: URLSearchParams[] = [parsed.searchParams];
+    const hashQueryIdx = parsed.hash.indexOf('?');
+    if (hashQueryIdx !== -1) {
+      paramLists.push(new URLSearchParams(parsed.hash.slice(hashQueryIdx + 1)));
+    }
+    for (const params of paramLists) {
+      for (const target of SUB_ID_PARAM_NAMES) {
+        for (const [k, v] of params.entries()) {
+          if (k.toLowerCase() === target) {
+            const cleaned = v.trim();
+            return {
+              present: !INVALID_SUB_ID_VALUES.has(cleaned.toLowerCase()),
+              value: cleaned,
+            };
+          }
+        }
       }
     }
   } catch {
-    const m = url.match(/[?&]sub_id=([^&#]*)/i);
+    const m = url.match(/[?&#]sub[-_]?id=([^&#]*)/i);
     if (m) {
-      return { present: true, value: decodeURIComponent(m[1]).trim() };
+      const cleaned = decodeURIComponent(m[1]).trim();
+      return {
+        present: !INVALID_SUB_ID_VALUES.has(cleaned.toLowerCase()),
+        value: cleaned,
+      };
     }
   }
   return { present: false, value: '' };
@@ -339,9 +359,21 @@ export function validateFormSubmissionRules(params: {
   thankYouUrl?: string;
   thankYouPageDetected: boolean;
   anySubmitted: boolean;
+  requireSubIdOnly?: boolean;
 }): { status: string; reasons: string[] } {
   if (!params.anySubmitted) {
     return { status: 'Not Found', reasons: [] };
+  }
+
+  if (params.requireSubIdOnly) {
+    const sub = extractSubIdFromUrl(params.thankYouUrl);
+    if (sub.present && sub.value) {
+      return { status: 'Passed', reasons: [] };
+    }
+    return {
+      status: 'Failed',
+      reasons: ['Sub id not found in thank-you page URL slug'],
+    };
   }
 
   const responseId = extractResponseRecordId(params.apiResponse);
@@ -1170,8 +1202,12 @@ async function ensureRequiredFieldsFilled(
 
 export async function handlePageForms(
   page: Page,
-  options: { fillForms?: boolean; submitForms?: boolean } = { fillForms: false, submitForms: false }
+  options: { fillForms?: boolean; submitForms?: boolean; requireSubIdOnly?: boolean } = {
+    fillForms: false,
+    submitForms: false,
+  }
 ): Promise<FormSubmissionResult> {
+  const requireSubIdOnly = Boolean(options.requireSubIdOnly);
   const testInputs = {
     firstName: 'Test',
     lastName: 'User',
@@ -1210,7 +1246,8 @@ export async function handlePageForms(
         if (
           navLower.includes('thank-you') ||
           navLower.includes('thankyou') ||
-          navLower.includes('sub_id=')
+          navLower.includes('sub_id=') ||
+          navLower.includes('subid=')
         ) {
           capturedThankYouUrl = navUrl;
         }
@@ -1688,18 +1725,29 @@ export async function handlePageForms(
           }
 
           const waitStart = Date.now();
-          const maxWaitMs = 11000;
+          const maxWaitMs = requireSubIdOnly ? 15000 : 11000;
           const minWaitMs = 3500;
           while (Date.now() - waitStart < maxWaitMs) {
             await page.waitForTimeout(250);
             const elapsed = Date.now() - waitStart;
             const curUrlLower = page.url().toLowerCase();
             const urlShowsThankYou =
-              curUrlLower.includes('thank-you') || curUrlLower.includes('thankyou');
+              curUrlLower.includes('thank-you') ||
+              curUrlLower.includes('thankyou') ||
+              curUrlLower.includes('sub_id=') ||
+              curUrlLower.includes('subid=');
             const hasPrimaryResponse = Boolean(capturedApiResponseRaw);
             const hasAnyResponse = Boolean(
               capturedApiResponseRaw || capturedApiFallbackRaw || capturedApiStatusFallback
             );
+
+            if (requireSubIdOnly) {
+              const subNow = extractSubIdFromUrl(capturedThankYouUrl || page.url());
+              if (subNow.present && subNow.value) {
+                await page.waitForTimeout(600);
+                break;
+              }
+            }
 
             if (
               hasPrimaryResponse &&
@@ -1717,6 +1765,7 @@ export async function handlePageForms(
               break;
             }
             if (
+              !requireSubIdOnly &&
               elapsed >= 6000 &&
               !hasAnyResponse &&
               inFlightSubmissions === 0 &&
@@ -1742,7 +1791,8 @@ export async function handlePageForms(
           const isThankYouUrl =
             effectiveThankYouUrl.toLowerCase().includes('thank-you') ||
             effectiveThankYouUrl.toLowerCase().includes('thankyou') ||
-            effectiveThankYouUrl.toLowerCase().includes('sub_id=');
+            effectiveThankYouUrl.toLowerCase().includes('sub_id=') ||
+            effectiveThankYouUrl.toLowerCase().includes('subid=');
 
           if (hasThankYouMsg || isThankYouUrl) {
             thankYouConfirmed = true;
@@ -1821,6 +1871,7 @@ export async function handlePageForms(
     thankYouUrl,
     thankYouPageDetected: thankYouConfirmed,
     anySubmitted,
+    requireSubIdOnly,
   });
   const formSubmissionStatus = validation.status;
 

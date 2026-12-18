@@ -69,7 +69,12 @@ export function assembleLandingPageReport(
   startedDate: Date,
   triggeredBy: 'dashboard' | 'api' | 'cron' = 'dashboard',
   urlsUsed?: string[],
-  submitForms: boolean = true
+  submitForms: boolean = true,
+  automationMeta?: {
+    automationId: string;
+    automationName: string;
+    includeBeaconClarityGclidIp?: boolean;
+  }
 ): SavedAutomationReport<LandingPageAuditResult, LandingPageAnalysisSummary> {
   const completedDate = new Date();
   const sortedResults = [...results]
@@ -77,7 +82,9 @@ export function assembleLandingPageReport(
     .map((item, idx) => ({ ...item, srNo: idx + 1 }));
 
   const generatedAt = formatIstDateTime(completedDate);
-  const summary = buildLandingPageSummary(sortedResults, generatedAt);
+  const summary = buildLandingPageSummary(sortedResults, generatedAt, {
+    includeBeaconClarityGclidIp: automationMeta?.includeBeaconClarityGclidIp,
+  });
 
   const hasIssues =
     summary.httpFailedPages > 0 ||
@@ -87,12 +94,14 @@ export function assembleLandingPageReport(
 
   const shortHex = crypto.randomBytes(2).toString('hex');
   const runId = `${formatIstFileTimestamp(completedDate)}_${shortHex}`;
+  const automationId = automationMeta?.automationId || 'landing-page-analysis';
+  const automationName = automationMeta?.automationName || 'Landing Page Analysis';
 
   return {
     version: 1,
     runId,
-    automationId: 'landing-page-analysis',
-    automationName: 'Landing Page Analysis',
+    automationId,
+    automationName,
     startedAt: startedDate.toISOString(),
     completedAt: completedDate.toISOString(),
     runDateTimeIst: generatedAt,
@@ -109,117 +118,152 @@ export function assembleLandingPageReport(
   };
 }
 
-export const landingPageAnalysisAutomation: AutomationDefinition<
+export interface LandingPageAutomationOptions {
+  id: string;
+  name: string;
+  shortName: string;
+  description: string;
+  includeBeaconClarityGclidIp?: boolean;
+}
+
+export function createLandingPageAnalysisAutomation(
+  options: LandingPageAutomationOptions
+): AutomationDefinition<
   LandingPageAnalysisConfig,
   LandingPageAuditResult,
   LandingPageAnalysisSummary
-> = {
+> {
+  const includeBeaconClarityGclidIp = options.includeBeaconClarityGclidIp !== false;
+
+  return {
+    id: options.id,
+    name: options.name,
+    shortName: options.shortName,
+    description: options.description,
+    category: 'Landing Page QA',
+    icon: 'file-spreadsheet',
+    status: 'active',
+    exportFormats: ['xlsx', 'html', 'csv', 'json'],
+    supportsBatchRun: true,
+    supportsConfigEdit: true,
+
+    async getDefaultConfig(): Promise<LandingPageAnalysisConfig> {
+      const raw = Array.isArray((defaultLandingPageUrlsJson as { urls?: string[] }).urls)
+        ? (defaultLandingPageUrlsJson as { urls: string[] }).urls
+        : [];
+      return {
+        urls: normalizeAndDeduplicateUrls(raw),
+        submitForms: true,
+      };
+    },
+
+    validateConfig(raw: unknown): LandingPageAnalysisConfig {
+      let candidateUrls: string[] = [];
+      let submitForms = true;
+
+      if (Array.isArray(raw)) {
+        candidateUrls = raw.map(String);
+      } else if (raw && typeof raw === 'object') {
+        const obj = raw as {
+          urls?: unknown[];
+          urlsText?: string;
+          submitForms?: boolean;
+        };
+        if (Array.isArray(obj.urls)) {
+          candidateUrls = obj.urls.map(String);
+        } else if (typeof obj.urlsText === 'string') {
+          candidateUrls = obj.urlsText.split(/\r?\n/);
+        }
+        if (typeof obj.submitForms === 'boolean') {
+          submitForms = obj.submitForms;
+        }
+      }
+
+      const cleaned = normalizeAndDeduplicateUrls(candidateUrls);
+      if (cleaned.length === 0) {
+        throw new Error('Please provide at least one valid http:// or https:// URL.');
+      }
+      return { urls: cleaned, submitForms };
+    },
+
+    async run(config, runOptions) {
+      const startedAt = new Date();
+      const cleanedUrls = normalizeAndDeduplicateUrls(config.urls);
+      const submitForms = config.submitForms !== false;
+      const results = await auditLandingPageBatch(cleanedUrls, 1, {
+        submitForms,
+        includeBeaconClarityGclidIp,
+      });
+      return assembleLandingPageReport(
+        results,
+        startedAt,
+        runOptions?.triggeredBy || 'dashboard',
+        cleanedUrls,
+        submitForms,
+        {
+          automationId: options.id,
+          automationName: options.name,
+          includeBeaconClarityGclidIp,
+        }
+      );
+    },
+
+    buildMetrics: buildLandingPageMetrics,
+
+    async exportReport(
+      report: SavedAutomationReport<LandingPageAuditResult, LandingPageAnalysisSummary>,
+      format: AutomationExportFormat
+    ): Promise<ExportedFile> {
+      const baseName = `${options.id}-${report.runId}`;
+      const exportOptions = { includeBeaconClarityGclidIp };
+
+      if (format === 'xlsx') {
+        const buffer = await buildLandingPageExcelBuffer(report.results, exportOptions);
+        return {
+          body: buffer,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          filename: `${baseName}.xlsx`,
+        };
+      }
+
+      if (format === 'html') {
+        const html = buildLandingPageHtmlString(
+          report.results,
+          report.summary,
+          report.runId,
+          exportOptions
+        );
+        return {
+          body: html,
+          contentType: 'text/html; charset=utf-8',
+          filename: `${baseName}.html`,
+        };
+      }
+
+      if (format === 'csv') {
+        return {
+          body: buildLandingPageCsvString(report.results, exportOptions),
+          contentType: 'text/csv; charset=utf-8',
+          filename: `${baseName}.csv`,
+        };
+      }
+
+      return {
+        body: JSON.stringify(report, null, 2),
+        contentType: 'application/json; charset=utf-8',
+        filename: `${baseName}.json`,
+      };
+    },
+  };
+}
+
+export const landingPageAnalysisAutomation = createLandingPageAnalysisAutomation({
   id: 'landing-page-analysis',
   name: 'Landing Page Analysis',
   shortName: 'LP Go Live Check',
   description:
     'Complete 20-column GPL landing page audit via headless Chromium: cache-busting (?busted=), HTTP 200, password gates, GTM-M7T2KZD & other GTM tags, Salesforce Beacon, Microsoft Clarity, Monotype GI Sans, live form submission + GCLID/IP payload & API response, SEO metadata, and Page Speed.',
-  category: 'Landing Page QA',
-  icon: 'file-spreadsheet',
-  status: 'active',
-  exportFormats: ['xlsx', 'html', 'csv', 'json'],
-  supportsBatchRun: true,
-  supportsConfigEdit: true,
-
-  async getDefaultConfig(): Promise<LandingPageAnalysisConfig> {
-    const raw = Array.isArray((defaultLandingPageUrlsJson as { urls?: string[] }).urls)
-      ? (defaultLandingPageUrlsJson as { urls: string[] }).urls
-      : [];
-    return {
-      urls: normalizeAndDeduplicateUrls(raw),
-      submitForms: true,
-    };
-  },
-
-  validateConfig(raw: unknown): LandingPageAnalysisConfig {
-    let candidateUrls: string[] = [];
-    let submitForms = true;
-
-    if (Array.isArray(raw)) {
-      candidateUrls = raw.map(String);
-    } else if (raw && typeof raw === 'object') {
-      const obj = raw as {
-        urls?: unknown[];
-        urlsText?: string;
-        submitForms?: boolean;
-      };
-      if (Array.isArray(obj.urls)) {
-        candidateUrls = obj.urls.map(String);
-      } else if (typeof obj.urlsText === 'string') {
-        candidateUrls = obj.urlsText.split(/\r?\n/);
-      }
-      if (typeof obj.submitForms === 'boolean') {
-        submitForms = obj.submitForms;
-      }
-    }
-
-    const cleaned = normalizeAndDeduplicateUrls(candidateUrls);
-    if (cleaned.length === 0) {
-      throw new Error('Please provide at least one valid http:// or https:// URL.');
-    }
-    return { urls: cleaned, submitForms };
-  },
-
-  async run(config, options) {
-    const startedAt = new Date();
-    const cleanedUrls = normalizeAndDeduplicateUrls(config.urls);
-    const submitForms = config.submitForms !== false;
-    const results = await auditLandingPageBatch(cleanedUrls, 1, { submitForms });
-    return assembleLandingPageReport(
-      results,
-      startedAt,
-      options?.triggeredBy || 'dashboard',
-      cleanedUrls,
-      submitForms
-    );
-  },
-
-  buildMetrics: buildLandingPageMetrics,
-
-  async exportReport(
-    report: SavedAutomationReport<LandingPageAuditResult, LandingPageAnalysisSummary>,
-    format: AutomationExportFormat
-  ): Promise<ExportedFile> {
-    const baseName = `landing-page-analysis-${report.runId}`;
-
-    if (format === 'xlsx') {
-      const buffer = await buildLandingPageExcelBuffer(report.results);
-      return {
-        body: buffer,
-        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        filename: `${baseName}.xlsx`,
-      };
-    }
-
-    if (format === 'html') {
-      const html = buildLandingPageHtmlString(report.results, report.summary, report.runId);
-      return {
-        body: html,
-        contentType: 'text/html; charset=utf-8',
-        filename: `${baseName}.html`,
-      };
-    }
-
-    if (format === 'csv') {
-      return {
-        body: buildLandingPageCsvString(report.results),
-        contentType: 'text/csv; charset=utf-8',
-        filename: `${baseName}.csv`,
-      };
-    }
-
-    return {
-      body: JSON.stringify(report, null, 2),
-      contentType: 'application/json; charset=utf-8',
-      filename: `${baseName}.json`,
-    };
-  },
-};
+});
 
 export type {
   LandingPageAnalysisConfig,

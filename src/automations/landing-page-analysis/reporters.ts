@@ -19,33 +19,51 @@ function escapeCsvCell(val: string | number | undefined | null): string {
   return str;
 }
 
-export function isLandingPageRowPassing(r: LandingPageAuditResult): boolean {
+export interface LandingPageExportOptions {
+  includeBeaconClarityGclidIp?: boolean;
+}
+
+function hasBeaconClarityGclidIpData(results: LandingPageAuditResult[]): boolean {
+  return results.some(
+    (r) =>
+      r.beaconCode !== undefined ||
+      r.clarityCode !== undefined ||
+      r.gclid !== undefined ||
+      r.ipAddress !== undefined
+  );
+}
+
+export function isLandingPageRowPassing(
+  r: LandingPageAuditResult,
+  includeBeaconClarityGclidIp = r.beaconCode !== undefined || r.clarityCode !== undefined
+): boolean {
   return (
     r.httpStatusCode === 200 &&
     r.passwordProtection === 'NO' &&
     r.gtmTag === 'Passed' &&
-    r.beaconCode === 'Passed' &&
-    r.clarityCode === 'Passed' &&
+    (!includeBeaconClarityGclidIp ||
+      (r.beaconCode === 'Passed' && r.clarityCode === 'Passed')) &&
     r.monotype === 'Passed'
   );
 }
 
 export function buildLandingPageSummary(
   results: LandingPageAuditResult[],
-  generatedAt: string
+  generatedAt: string,
+  options?: LandingPageExportOptions
 ): LandingPageAnalysisSummary {
+  const includeBeaconClarityGclidIp =
+    options?.includeBeaconClarityGclidIp ?? hasBeaconClarityGclidIpData(results);
   const totalPages = results.length;
   const httpOkPages = results.filter((r) => r.httpStatusCode === 200).length;
   const httpFailedPages = totalPages - httpOkPages;
   const passwordProtectedPages = results.filter((r) => r.passwordProtection === 'Yes').length;
   const gtmPassedPages = results.filter((r) => r.gtmTag === 'Passed').length;
-  const beaconPassedPages = results.filter((r) => r.beaconCode === 'Passed').length;
-  const clarityPassedPages = results.filter((r) => r.clarityCode === 'Passed').length;
   const monotypePassedPages = results.filter((r) => r.monotype === 'Passed').length;
-  const gclidPassedPages = results.filter((r) => r.gclid === 'Passed').length;
-  const ipPassedPages = results.filter((r) => r.ipAddress === 'Passed').length;
   const formPassedPages = results.filter((r) => r.formSubmission === 'Passed').length;
-  const fullyPassingPages = results.filter(isLandingPageRowPassing).length;
+  const fullyPassingPages = results.filter((r) =>
+    isLandingPageRowPassing(r, includeBeaconClarityGclidIp)
+  ).length;
 
   const avgDesktopSpeed =
     totalPages > 0
@@ -70,11 +88,15 @@ export function buildLandingPageSummary(
     httpFailedPages,
     passwordProtectedPages,
     gtmPassedPages,
-    beaconPassedPages,
-    clarityPassedPages,
+    ...(includeBeaconClarityGclidIp
+      ? {
+          beaconPassedPages: results.filter((r) => r.beaconCode === 'Passed').length,
+          clarityPassedPages: results.filter((r) => r.clarityCode === 'Passed').length,
+          gclidPassedPages: results.filter((r) => r.gclid === 'Passed').length,
+          ipPassedPages: results.filter((r) => r.ipAddress === 'Passed').length,
+        }
+      : {}),
     monotypePassedPages,
-    gclidPassedPages,
-    ipPassedPages,
     formPassedPages,
     avgDesktopSpeed,
     avgMobileSpeed,
@@ -84,11 +106,13 @@ export function buildLandingPageSummary(
 }
 
 /**
- * Generates the exact 20-column single-sheet Excel report (`GPL Page Analysis`).
+ * Generates the single-sheet Excel report (`GPL Page Analysis`).
  */
 export async function buildLandingPageExcelBuffer(
-  results: LandingPageAuditResult[]
+  results: LandingPageAuditResult[],
+  options?: LandingPageExportOptions
 ): Promise<Buffer> {
+  const includeCols = options?.includeBeaconClarityGclidIp ?? hasBeaconClarityGclidIpData(results);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'GPL Page Analysis Automation';
   workbook.lastModifiedBy = 'GPL Automations Cloud';
@@ -99,20 +123,30 @@ export async function buildLandingPageExcelBuffer(
     views: [{ state: 'frozen', ySplit: 1 }],
   });
 
-  worksheet.columns = [
+  const columns = [
     { header: 'Sr. No.', key: 'srNo', width: 10 },
     { header: 'Page URL', key: 'pageUrl', width: 38 },
     { header: 'HTTP Status', key: 'httpStatus', width: 16 },
     { header: 'Password Protected', key: 'passwordProtection', width: 22 },
     { header: 'GTM-M7T2KZD', key: 'gtmTag', width: 18 },
-    { header: 'Beacon Code', key: 'beaconCode', width: 16 },
-    { header: 'Clarity Code', key: 'clarityCode', width: 16 },
+    ...(includeCols
+      ? [
+          { header: 'Beacon Code', key: 'beaconCode', width: 16 },
+          { header: 'Clarity Code', key: 'clarityCode', width: 16 },
+        ]
+      : []),
     { header: 'Monotype', key: 'monotype', width: 16 },
-    { header: 'GCLID', key: 'gclid', width: 16 },
-    { header: 'IP Address', key: 'ipAddress', width: 16 },
+    ...(includeCols
+      ? [
+          { header: 'GCLID', key: 'gclid', width: 16 },
+          { header: 'IP Address', key: 'ipAddress', width: 16 },
+        ]
+      : []),
     { header: 'Form Submission', key: 'formSubmission', width: 22 },
     { header: 'Payload', key: 'payload', width: 36 },
-    { header: 'API Response', key: 'apiResponse', width: 36 },
+    includeCols
+      ? { header: 'API Response', key: 'apiResponse', width: 36 }
+      : { header: 'Sub ID', key: 'subId', width: 24 },
     { header: 'SEO Meta Title', key: 'seoMetaTitle', width: 35 },
     { header: 'Meta Description', key: 'metaDescription', width: 45 },
     { header: 'Canonical URL', key: 'canonicalUrl', width: 35 },
@@ -121,6 +155,7 @@ export async function buildLandingPageExcelBuffer(
     { header: 'Desktop Page Speed', key: 'desktopPageSpeed', width: 22 },
     { header: 'Mobile Page Speed', key: 'mobilePageSpeed', width: 22 },
   ];
+  worksheet.columns = columns;
 
   const headerRow = worksheet.getRow(1);
   headerRow.height = 34;
@@ -156,14 +191,24 @@ export async function buildLandingPageExcelBuffer(
       httpStatus: r.httpStatus,
       passwordProtection: r.passwordProtection,
       gtmTag: r.gtmTag,
-      beaconCode: r.beaconCode,
-      clarityCode: r.clarityCode,
+      ...(includeCols
+        ? {
+            beaconCode: r.beaconCode ?? '',
+            clarityCode: r.clarityCode ?? '',
+          }
+        : {}),
       monotype: r.monotype,
-      gclid: r.gclid,
-      ipAddress: r.ipAddress,
+      ...(includeCols
+        ? {
+            gclid: r.gclid ?? '',
+            ipAddress: r.ipAddress ?? '',
+          }
+        : {}),
       formSubmission: r.formSubmission,
       payload: r.payload,
-      apiResponse: r.apiResponse,
+      ...(includeCols
+        ? { apiResponse: r.apiResponse }
+        : { subId: r.subId || r.apiResponse || 'Not Found' }),
       seoMetaTitle: r.seoMetaTitle,
       metaDescription: r.metaDescription,
       canonicalUrl: r.canonicalUrl,
@@ -177,6 +222,7 @@ export async function buildLandingPageExcelBuffer(
     const isEven = idx % 2 === 0;
 
     row.eachCell((cell, colNumber) => {
+      const colKey = columns[colNumber - 1]?.key || '';
       cell.font = { name: 'Calibri', size: 10 };
       cell.border = {
         top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
@@ -191,7 +237,17 @@ export async function buildLandingPageExcelBuffer(
         fgColor: { argb: isEven ? 'FFFFFFFF' : 'FFF8FAFC' },
       };
 
-      if ([2, 12, 13, 14, 15, 16, 18].includes(colNumber)) {
+      if (
+        [
+          'pageUrl',
+          'payload',
+          'apiResponse',
+          'seoMetaTitle',
+          'metaDescription',
+          'canonicalUrl',
+          'otherGtmTags',
+        ].includes(colKey)
+      ) {
         cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -211,14 +267,14 @@ export async function buildLandingPageExcelBuffer(
         cellVal.includes('Too many requests') ||
         cellVal === 'No API Response' ||
         cellVal.startsWith('Error:') ||
-        (colNumber === 13 &&
+        (colKey === 'apiResponse' &&
           (cellVal.includes('"error"') ||
             cellVal.startsWith('HTTP 4') ||
             cellVal.startsWith('HTTP 5')))
       ) {
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFDC2626' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-      } else if (colNumber === 19 && !Number.isNaN(numVal)) {
+      } else if (colKey === 'desktopPageSpeed' && !Number.isNaN(numVal)) {
         if (numVal >= 80) {
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF16A34A' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
@@ -226,13 +282,21 @@ export async function buildLandingPageExcelBuffer(
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFDC2626' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
         }
-      } else if (colNumber === 20 && !Number.isNaN(numVal)) {
+      } else if (colKey === 'mobilePageSpeed' && !Number.isNaN(numVal)) {
         if (numVal >= 70) {
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF16A34A' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
         } else {
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFDC2626' } };
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+        }
+      } else if (colKey === 'subId') {
+        if (!cellVal || cellVal.toLowerCase().includes('not found') || cellVal.includes('Failed')) {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
+        } else if (!cellVal.startsWith('Skipped')) {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF166534' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDCFCE7' } };
         }
       } else if (
         cellVal === 'Passed' ||
@@ -245,11 +309,11 @@ export async function buildLandingPageExcelBuffer(
         cellVal === 'Failed' ||
         cellVal.startsWith('Failed') ||
         cellVal.includes('Failed') ||
-        (colNumber === 11 && cellVal !== 'Passed' && !cellVal.startsWith('Skipped'))
+        (colKey === 'formSubmission' && cellVal !== 'Passed' && !cellVal.startsWith('Skipped'))
       ) {
         cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF991B1B' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };
-        if (colNumber === 11) {
+        if (colKey === 'formSubmission') {
           cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
         }
       }
@@ -316,8 +380,10 @@ function renderApiResponseContent(text: string | undefined | null, maxLen: numbe
 export function buildLandingPageHtmlString(
   results: LandingPageAuditResult[],
   summary: LandingPageAnalysisSummary,
-  runId: string
+  runId: string,
+  options?: LandingPageExportOptions
 ): string {
+  const includeCols = options?.includeBeaconClarityGclidIp ?? hasBeaconClarityGclidIpData(results);
   const passRate =
     summary.totalPages > 0
       ? Math.round((summary.fullyPassingPages / summary.totalPages) * 100)
@@ -548,8 +614,15 @@ export function buildLandingPageHtmlString(
       <span class="kpi-desc">${summary.formPassedPages} form submissions passed</span>
     </div>
     <div class="kpi-card">
-      <span class="kpi-label">APIs Intercepted</span>
-      <span class="kpi-value">${summary.totalApisIntercepted}</span>
+      <span class="kpi-label">${includeCols ? 'APIs Intercepted' : 'Sub IDs Captured'}</span>
+      <span class="kpi-value">${
+        includeCols
+          ? summary.totalApisIntercepted
+          : results.filter((r) => {
+              const sid = r.subId || '';
+              return sid && sid !== 'Not Found' && !sid.startsWith('Skipped');
+            }).length
+      }</span>
       <span class="kpi-desc">Avg Speed: D ${summary.avgDesktopSpeed} / M ${summary.avgMobileSpeed}</span>
     </div>
   </div>
@@ -577,14 +650,12 @@ export function buildLandingPageHtmlString(
           <th>HTTP Status</th>
           <th>Password Protected</th>
           <th>GTM-M7T2KZD</th>
-          <th>Beacon Code</th>
-          <th>Clarity Code</th>
+          ${includeCols ? '<th>Beacon Code</th><th>Clarity Code</th>' : ''}
           <th>Monotype</th>
-          <th>GCLID</th>
-          <th>IP Address</th>
+          ${includeCols ? '<th>GCLID</th><th>IP Address</th>' : ''}
           <th>Form Submission</th>
           <th>Payload</th>
-          <th>API Response</th>
+          <th>${includeCols ? 'API Response' : 'Sub ID'}</th>
           <th>SEO Meta Title</th>
           <th>Meta Description</th>
           <th>Canonical URL</th>
@@ -623,14 +694,31 @@ export function buildLandingPageHtmlString(
               <td data-label="HTTP Status"><span class="badge ${passClass(r.httpStatus)}">${escapeHtml(r.httpStatus)}</span></td>
               <td data-label="Password Protected"><span class="badge ${passClass(r.passwordProtection)}">${escapeHtml(r.passwordProtection)}</span></td>
               <td data-label="GTM-M7T2KZD"><span class="badge ${passClass(r.gtmTag)}">${escapeHtml(r.gtmTag)}</span></td>
-              <td data-label="Beacon Code"><span class="badge ${passClass(r.beaconCode)}">${escapeHtml(r.beaconCode)}</span></td>
-              <td data-label="Clarity Code"><span class="badge ${passClass(r.clarityCode)}">${escapeHtml(r.clarityCode)}</span></td>
+              ${
+                includeCols
+                  ? `<td data-label="Beacon Code"><span class="badge ${passClass(r.beaconCode || 'Failed')}">${escapeHtml(r.beaconCode || 'Failed')}</span></td>
+              <td data-label="Clarity Code"><span class="badge ${passClass(r.clarityCode || 'Failed')}">${escapeHtml(r.clarityCode || 'Failed')}</span></td>`
+                  : ''
+              }
               <td data-label="Monotype"><span class="badge ${passClass(r.monotype)}">${escapeHtml(r.monotype)}</span></td>
-              <td data-label="GCLID"><span class="badge ${passClass(r.gclid)}">${escapeHtml(r.gclid)}</span></td>
-              <td data-label="IP Address"><span class="badge ${passClass(r.ipAddress)}">${escapeHtml(r.ipAddress)}</span></td>
+              ${
+                includeCols
+                  ? `<td data-label="GCLID"><span class="badge ${passClass(r.gclid || 'Failed')}">${escapeHtml(r.gclid || 'Failed')}</span></td>
+              <td data-label="IP Address"><span class="badge ${passClass(r.ipAddress || 'Failed')}">${escapeHtml(r.ipAddress || 'Failed')}</span></td>`
+                  : ''
+              }
               <td data-label="Form Submission"><span class="badge ${passClass(r.formSubmission)}">${escapeHtml(r.formSubmission)}</span></td>
               <td data-label="Payload">${renderCellContent(r.payload, 30)}</td>
-              <td data-label="API Response">${renderApiResponseContent(r.apiResponse, 35)}</td>
+              ${
+                includeCols
+                  ? `<td data-label="API Response">${renderApiResponseContent(r.apiResponse, 35)}</td>`
+                  : `<td data-label="Sub ID"><span class="badge ${
+                      (r.subId || 'Not Found') !== 'Not Found' &&
+                      !(r.subId || '').startsWith('Skipped')
+                        ? 'badge-pass'
+                        : 'badge-fail'
+                    }">${escapeHtml(r.subId || 'Not Found')}</span></td>`
+              }
               <td data-label="SEO Meta Title">${renderCellContent(r.seoMetaTitle, 35)}</td>
               <td data-label="Meta Description">${renderCellContent(r.metaDescription, 40)}</td>
               <td data-label="Canonical URL">${renderCellContent(r.canonicalUrl, 35)}</td>
@@ -641,7 +729,7 @@ export function buildLandingPageHtmlString(
               <td data-label="Inspect"><button class="toggle-details-btn" onclick="toggleDetails(${i})">Details</button></td>
             </tr>
             <tr class="details-row" id="details-${i}">
-              <td colspan="21" style="padding:0;">
+              <td colspan="${includeCols ? 21 : 17}" style="padding:0;">
                 <div class="details-container">
                   <div class="details-card">
                     <h4>Google SERP Snippet Preview</h4>
@@ -663,14 +751,24 @@ export function buildLandingPageHtmlString(
                     <h4>Telemetry &amp; Monotype Details</h4>
                     <ul class="details-list">
                       <li><span class="lbl">GTM:</span> <span class="val">${escapeHtml(r.gtmInspectionDetails || r.gtmTag)}</span></li>
-                      <li><span class="lbl">Clarity:</span> <span class="val">${escapeHtml(r.clarityInspectionDetails || r.clarityCode)}</span></li>
-                      <li><span class="lbl">Beacon:</span> <span class="val">${escapeHtml(r.beaconInspectionDetails || r.beaconCode)}</span></li>
+                      ${
+                        includeCols
+                          ? `<li><span class="lbl">Clarity:</span> <span class="val">${escapeHtml(r.clarityInspectionDetails || r.clarityCode || '')}</span></li>
+                      <li><span class="lbl">Beacon:</span> <span class="val">${escapeHtml(r.beaconInspectionDetails || r.beaconCode || '')}</span></li>`
+                          : ''
+                      }
                       <li><span class="lbl">Monotype:</span> <span class="val">${escapeHtml(r.monotypeDetails || r.monotype)}</span></li>
                     </ul>
                   </div>
                   <div class="details-card" style="grid-column: 1 / -1;">
-                    <h4>Form Payload &amp; API Response</h4>
-                    <div class="code-block">Payload: ${escapeHtml(r.payload)}\n\nAPI Response: ${escapeHtml(r.apiResponse)}</div>
+                    <h4>${includeCols ? 'Form Payload &amp; API Response' : 'Form Payload &amp; Thank-You Sub ID'}</h4>
+                    <div class="code-block">Payload: ${escapeHtml(r.payload)}\n\n${
+                      includeCols
+                        ? `API Response: ${escapeHtml(r.apiResponse)}`
+                        : `Sub ID: ${escapeHtml(r.subId || 'Not Found')}${
+                            r.thankYouUrl ? `\nThank-You URL: ${escapeHtml(r.thankYouUrl)}` : ''
+                          }`
+                    }</div>
                   </div>
                 </div>
               </td>
@@ -710,21 +808,23 @@ export function buildLandingPageHtmlString(
 </html>`;
 }
 
-export function buildLandingPageCsvString(results: LandingPageAuditResult[]): string {
+export function buildLandingPageCsvString(
+  results: LandingPageAuditResult[],
+  options?: LandingPageExportOptions
+): string {
+  const includeCols = options?.includeBeaconClarityGclidIp ?? hasBeaconClarityGclidIpData(results);
   const headers = [
     'Sr. No.',
     'Page URL',
     'HTTP Status',
     'Password Protected',
     'GTM-M7T2KZD',
-    'Beacon Code',
-    'Clarity Code',
+    ...(includeCols ? ['Beacon Code', 'Clarity Code'] : []),
     'Monotype',
-    'GCLID',
-    'IP Address',
+    ...(includeCols ? ['GCLID', 'IP Address'] : []),
     'Form Submission',
     'Payload',
-    'API Response',
+    includeCols ? 'API Response' : 'Sub ID',
     'SEO Meta Title',
     'Meta Description',
     'Canonical URL',
@@ -742,14 +842,12 @@ export function buildLandingPageCsvString(results: LandingPageAuditResult[]): st
       r.httpStatus,
       r.passwordProtection,
       r.gtmTag,
-      r.beaconCode,
-      r.clarityCode,
+      ...(includeCols ? [r.beaconCode ?? '', r.clarityCode ?? ''] : []),
       r.monotype,
-      r.gclid,
-      r.ipAddress,
+      ...(includeCols ? [r.gclid ?? '', r.ipAddress ?? ''] : []),
       r.formSubmission,
       r.payload,
-      r.apiResponse,
+      includeCols ? r.apiResponse : r.subId || r.apiResponse || 'Not Found',
       r.seoMetaTitle,
       r.metaDescription,
       r.canonicalUrl,

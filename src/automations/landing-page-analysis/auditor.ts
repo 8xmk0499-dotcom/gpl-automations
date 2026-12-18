@@ -1,6 +1,7 @@
 import { BrowserContext } from 'playwright-core';
 import { createLandingPageBrowserContext, launchLandingPageBrowser } from './browser';
 import {
+  extractSubIdFromUrl,
   handlePageForms,
   isLeadEnquiryResponse,
   isNonSubmissionApiUrl,
@@ -25,6 +26,7 @@ export interface AuditPageOptions {
   srNo?: number;
   submitForms?: boolean;
   timeoutMs?: number;
+  includeBeaconClarityGclidIp?: boolean;
 }
 
 function truncateValue(val: unknown, maxLen: number = 3000): unknown {
@@ -51,6 +53,7 @@ export async function auditSingleLandingPage(
   const page = await context.newPage();
   const submitForms = options.submitForms !== false;
   const timeoutMs = options.timeoutMs ?? 28_000;
+  const includeTrackingAndGclidIp = options.includeBeaconClarityGclidIp !== false;
 
   try {
     await page.addInitScript(() => {
@@ -241,6 +244,7 @@ export async function auditSingleLandingPage(
     const formResult = await handlePageForms(page, {
       fillForms: submitForms,
       submitForms,
+      requireSubIdOnly: !includeTrackingAndGclidIp,
     });
 
     const gtmCheck = await checkGtmTags(
@@ -249,9 +253,16 @@ export async function auditSingleLandingPage(
       TARGET_GTM_TAG,
       formResult.thankYouPageDetected
     );
-    const clarityCheck = await checkClarityCode(page, networkRequests);
-    const beaconCheck = await checkBeaconCode(page, networkRequests);
-    const trackingCheck = await checkGclidAndIp(page, capturedNetworkData);
+    const clarityCheck = includeTrackingAndGclidIp
+      ? await checkClarityCode(page, networkRequests)
+      : undefined;
+    const beaconCheck = includeTrackingAndGclidIp
+      ? await checkBeaconCode(page, networkRequests)
+      : undefined;
+    const trackingCheck =
+      includeTrackingAndGclidIp && !submitForms
+        ? await checkGclidAndIp(page, capturedNetworkData)
+        : undefined;
 
     let finalApiResponse = (formResult.apiResponse || '').trim();
     const isFormApiResponseMissing =
@@ -347,6 +358,7 @@ export async function auditSingleLandingPage(
         thankYouUrl: formResult.thankYouUrl,
         thankYouPageDetected: formResult.thankYouPageDetected,
         anySubmitted: true,
+        requireSubIdOnly: !includeTrackingAndGclidIp,
       });
       finalFormSubmission = revalidation.status;
       if (revalidation.reasons.length > 0) {
@@ -357,28 +369,43 @@ export async function auditSingleLandingPage(
     let gclidStatus: 'Passed' | 'Failed' = 'Failed';
     let ipAddressStatus: 'Passed' | 'Failed' = 'Failed';
 
-    if (submitForms) {
-      const payloadStr = finalPayload || '';
-      const payloadLower = payloadStr.toLowerCase();
+    if (includeTrackingAndGclidIp) {
+      if (submitForms) {
+        const payloadStr = finalPayload || '';
+        const payloadLower = payloadStr.toLowerCase();
 
-      if (payloadStr && payloadStr !== 'Not Found') {
-        const hasGclidInPayload =
-          payloadLower.includes('gclid') || payloadLower.includes('gcl_id');
-        const hasIpInPayload =
-          payloadLower.includes('useripaddress') ||
-          payloadLower.includes('ipaddress') ||
-          payloadLower.includes('ip_address') ||
-          payloadLower.includes('client_ip') ||
-          payloadLower.includes('user_ip') ||
-          (payloadLower.includes('userip') && payloadLower.includes('address')) ||
-          /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(payloadStr);
+        if (payloadStr && payloadStr !== 'Not Found') {
+          const hasGclidInPayload =
+            payloadLower.includes('gclid') || payloadLower.includes('gcl_id');
+          const hasIpInPayload =
+            payloadLower.includes('useripaddress') ||
+            payloadLower.includes('ipaddress') ||
+            payloadLower.includes('ip_address') ||
+            payloadLower.includes('client_ip') ||
+            payloadLower.includes('user_ip') ||
+            (payloadLower.includes('userip') && payloadLower.includes('address')) ||
+            /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(payloadStr);
 
-        gclidStatus = hasGclidInPayload ? 'Passed' : 'Failed';
-        ipAddressStatus = hasIpInPayload ? 'Passed' : 'Failed';
+          gclidStatus = hasGclidInPayload ? 'Passed' : 'Failed';
+          ipAddressStatus = hasIpInPayload ? 'Passed' : 'Failed';
+        }
+      } else if (trackingCheck) {
+        gclidStatus = trackingCheck.gclidStatus;
+        ipAddressStatus = trackingCheck.ipStatus;
       }
-    } else {
-      gclidStatus = trackingCheck.gclidStatus;
-      ipAddressStatus = trackingCheck.ipStatus;
+    }
+
+    const extractedSub = extractSubIdFromUrl(formResult.thankYouUrl);
+    const ppSubId = !submitForms
+      ? 'Skipped (Form Check Disabled)'
+      : extractedSub.present && extractedSub.value
+      ? extractedSub.value
+      : 'Not Found';
+    if (!includeTrackingAndGclidIp && submitForms && extractedSub.present && extractedSub.value) {
+      finalFormSubmission = 'Passed';
+      finalFormDetails = `Thank-you sub_id captured: ${extractedSub.value}.${
+        formResult.thankYouUrl ? ` Thank You URL: ${formResult.thankYouUrl}` : ''
+      }`;
     }
 
     return {
@@ -393,25 +420,32 @@ export async function auditSingleLandingPage(
       indexFollow: seoCheck.indexFollowStatus,
       gtmTag: gtmCheck.standardGtmPassed,
       otherGtmTags: gtmCheck.otherGtmTags,
-      beaconCode: beaconCheck.status,
-      clarityCode: clarityCheck.status,
-      gclid: gclidStatus,
-      ipAddress: ipAddressStatus,
+      ...(includeTrackingAndGclidIp
+        ? {
+            beaconCode: beaconCheck?.status ?? 'Failed',
+            clarityCode: clarityCheck?.status ?? 'Failed',
+            gclid: gclidStatus,
+            ipAddress: ipAddressStatus,
+            clarityInspectionDetails: clarityCheck?.inspectionDetails,
+            beaconInspectionDetails: beaconCheck?.inspectionDetails,
+            detectedIpValue: trackingCheck?.detectedIp,
+          }
+        : {
+            thankYouUrl: formResult.thankYouUrl,
+            subId: ppSubId,
+          }),
       formSubmission: finalFormSubmission,
       payload: finalPayload,
-      apiResponse: finalApiResponse,
+      apiResponse: includeTrackingAndGclidIp ? finalApiResponse : ppSubId,
       monotype: monotypeCheck.status,
       desktopPageSpeed: pageSpeed.desktopScore,
       mobilePageSpeed: pageSpeed.mobileScore,
       gtmInspectionDetails: gtmCheck.inspectionDetails,
-      clarityInspectionDetails: clarityCheck.inspectionDetails,
-      beaconInspectionDetails: beaconCheck.inspectionDetails,
       monotypeDetails: monotypeCheck.details,
       formDetails: finalFormDetails,
       bustedUrl: bustedResult.bustedUrl,
       bustedUrlLoaded: bustedResult.loadedSuccessfully,
       gtmFoundOnThankYouPage: formResult.thankYouPageDetected,
-      detectedIpValue: trackingCheck.detectedIp,
       allGtmTagsList: gtmCheck.allGtmTags,
       formsFound: formResult.formsFound,
       apiCallsCaptured,
@@ -433,13 +467,19 @@ export async function auditSingleLandingPage(
       indexFollow: 'Failed (Error)',
       gtmTag: 'Failed',
       otherGtmTags: 'None',
-      beaconCode: 'Failed',
-      clarityCode: 'Failed',
-      gclid: 'Failed',
-      ipAddress: 'Failed',
+      ...(includeTrackingAndGclidIp
+        ? {
+            beaconCode: 'Failed' as const,
+            clarityCode: 'Failed' as const,
+            gclid: 'Failed' as const,
+            ipAddress: 'Failed' as const,
+          }
+        : {
+            subId: 'Not Found',
+          }),
       formSubmission: 'Failed',
       payload: 'Not Found',
-      apiResponse: `Error: ${message}`,
+      apiResponse: includeTrackingAndGclidIp ? `Error: ${message}` : 'Not Found',
       monotype: 'Failed',
       desktopPageSpeed: 0,
       mobilePageSpeed: 0,
@@ -460,7 +500,7 @@ export async function auditSingleLandingPage(
 export async function auditLandingPageBatch(
   urls: string[],
   startSrNo: number = 1,
-  options: { submitForms?: boolean; timeoutMs?: number } = {}
+  options: { submitForms?: boolean; timeoutMs?: number; includeBeaconClarityGclidIp?: boolean } = {}
 ): Promise<LandingPageAuditResult[]> {
   const browser = await launchLandingPageBrowser();
   const context = await createLandingPageBrowserContext(browser);
@@ -472,6 +512,7 @@ export async function auditLandingPageBatch(
         srNo: startSrNo + idx,
         submitForms: options.submitForms !== false,
         timeoutMs: options.timeoutMs ?? 28_000,
+        includeBeaconClarityGclidIp: options.includeBeaconClarityGclidIp,
       });
       results.push(res);
     }
