@@ -176,8 +176,11 @@ export default async function AutomationPage({
           initialStorageMode={storageMode}
           requestedRunId={runId}
         />
-      ) : automation.id === 'landing-page-analysis' ? (
+      ) : automation.id === 'landing-page-analysis' ||
+        automation.id === 'pp-go-live-check' ? (
         <LandingPageWorkspace
+          automationId={automation.id}
+          automationTitle={automation.name}
           initialReports={reports}
           initialLatestReport={
             initialLatestReport as SavedAutomationReport<
