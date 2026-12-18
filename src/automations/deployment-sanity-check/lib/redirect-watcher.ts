@@ -9,13 +9,34 @@ function isThankYouUrl(url: string): boolean {
   return /thank[-_ ]?you|thankyou|thanks/i.test(url);
 }
 
+function classifyUrlOutcome(
+  page: Page,
+  nextUrl: string,
+  newTabOpened: boolean
+): PostSubmitOutcome {
+  const type: PostSubmitOutcome['type'] = newTabOpened
+    ? 'new-tab-brochure'
+    : isThankYouUrl(nextUrl)
+    ? 'thankyou-redirect'
+    : isPdfUrl(nextUrl)
+    ? 'same-tab-pdf'
+    : 'other-page-redirect';
+
+  return {
+    type,
+    page,
+    url: nextUrl,
+    newTabOpened,
+  };
+}
+
 export async function waitForPostSubmitOutcome(
   page: Page,
   context: BrowserContext,
   originalUrl: string,
-  timeoutMs = 12_000
+  timeoutMs = 15_000
 ): Promise<PostSubmitOutcome> {
-  const startUrl = page.url();
+  const startUrl = page.url() || originalUrl;
 
   const newTabPromise = context
     .waitForEvent('page', { timeout: timeoutMs })
@@ -23,38 +44,28 @@ export async function waitForPostSubmitOutcome(
       await newPage
         .waitForLoadState('domcontentloaded', { timeout: timeoutMs })
         .catch(() => undefined);
-      return {
-        type: 'new-tab-brochure' as const,
-        page: newPage,
-        url: newPage.url(),
-        newTabOpened: true,
-      };
+      return classifyUrlOutcome(newPage, newPage.url(), true);
     });
 
-  const sameTabPromise = page
-    .waitForFunction((initialUrl) => window.location.href !== initialUrl, startUrl, {
+  // Use Playwright's waitForURL so full-page form POST redirects (302 -> thankyou.php)
+  // do not reject with "Execution context was destroyed".
+  const sameTabUrlPromise = page
+    .waitForURL((url) => url.href !== startUrl, {
       timeout: timeoutMs,
+      waitUntil: 'domcontentloaded',
     })
-    .then(() => {
-      const nextUrl = page.url();
-      const type: PostSubmitOutcome['type'] = isThankYouUrl(nextUrl)
-        ? 'thankyou-redirect'
-        : isPdfUrl(nextUrl)
-        ? 'same-tab-pdf'
-        : 'other-page-redirect';
+    .then(() => classifyUrlOutcome(page, page.url(), false));
 
-      return {
-        type,
-        page,
-        url: nextUrl,
-        newTabOpened: false,
-      };
-    });
-
-  return Promise.race([newTabPromise, sameTabPromise]).catch(() => ({
-    type: 'no-outcome',
-    page,
-    url: page.url() || originalUrl,
-    newTabOpened: false,
-  }));
+  return Promise.race([newTabPromise, sameTabUrlPromise]).catch(() => {
+    const currentUrl = page.url() || originalUrl;
+    if (currentUrl !== startUrl) {
+      return classifyUrlOutcome(page, currentUrl, false);
+    }
+    return {
+      type: 'no-outcome',
+      page,
+      url: currentUrl,
+      newTabOpened: false,
+    };
+  });
 }

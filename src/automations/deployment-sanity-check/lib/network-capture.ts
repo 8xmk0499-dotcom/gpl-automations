@@ -9,7 +9,7 @@ export function isEnquiryRequest(response: Response, apiPath: string): boolean {
   const postData = request.postData() || '';
   const url = response.url().toLowerCase();
   if (
-    /facebook|fbevents|doubleclick|google-analytics|googletagmanager|clarity|hotjar|tiktok|linkedin|bing|snapchat/.test(
+    /facebook|fbevents|doubleclick|google-analytics|googletagmanager|google\.com|googleadservices|clarity|hotjar|tiktok|linkedin|bing|snapchat|openai|run\.app|amazonaws\.com/.test(
       url
     )
   ) {
@@ -24,8 +24,15 @@ export function isEnquiryRequest(response: Response, apiPath: string): boolean {
     /txt_email|txt_mobile|firstName|lastName|first_name|last_name|fullName|formData|email|phone|mobile|name|captcha|countryCode|country_code/i.test(
       postData
     );
+  const looksLikeExplicitFormPayload = /txt_email|txt_mobile|txt_firstname|formData/i.test(
+    postData
+  );
 
-  return looksLikeLeadEndpoint && looksLikeLeadPayload;
+  return (
+    (looksLikeLeadEndpoint && looksLikeLeadPayload) ||
+    (request.isNavigationRequest() && looksLikeLeadPayload) ||
+    looksLikeExplicitFormPayload
+  );
 }
 
 async function parseRequestPayload(response: Response): Promise<unknown> {

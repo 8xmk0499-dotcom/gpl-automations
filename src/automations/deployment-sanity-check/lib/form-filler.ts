@@ -192,7 +192,9 @@ function valueForField(
 
   const nameParts = payload.fullName.trim().split(/\s+/).filter(Boolean);
   const normalizedIdentity = normalize(identity);
-  if (/\bform user name\b|^name\b|\bname\*$/.test(normalizedIdentity)) return payload.fullName;
+  if (/\bfull\s*name\b|\bform user name\b|^name\b|\bname\*$/.test(normalizedIdentity)) {
+    return payload.fullName;
+  }
   if (/last\s*name|lastname/.test(normalizedIdentity))
     return nameParts.slice(1).join(' ') || nameParts[0] || payload.fullName;
   if (/first\s*name|firstname/.test(normalizedIdentity)) return nameParts[0] || payload.fullName;
