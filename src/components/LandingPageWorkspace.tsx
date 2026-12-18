@@ -59,6 +59,11 @@ const QUICK_SAMPLE_URLS = [
   'https://www.godrejproperties.com/landing-page/pune/residential/godrej-UK3/',
 ];
 
+const PP_QUICK_SAMPLE_URLS = [
+  'https://www.godrej-lakesideorchard.com/',
+  'https://www.godrejwoodsthanisandra.co.in/',
+];
+
 export function LandingPageWorkspace({
   automationId = 'landing-page-analysis',
   automationTitle = 'Landing Page Analysis',
@@ -73,6 +78,7 @@ export function LandingPageWorkspace({
   const apiBase = `/api/automations/${encodeURIComponent(automationId)}`;
   const showBeaconClarityGclidIp = automationId !== 'pp-go-live-check';
   const columnCountLabel = showBeaconClarityGclidIp ? '20-Column' : '16-Column';
+  const quickSampleUrls = showBeaconClarityGclidIp ? QUICK_SAMPLE_URLS : PP_QUICK_SAMPLE_URLS;
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('report');
   const [reports, setReports] = useState<SavedReportMeta[]>(initialReports);
   const [selectedReport, setSelectedReport] = useState<SavedAutomationReport<
@@ -308,7 +314,9 @@ export function LandingPageWorkspace({
       setIsDefaultConfig(true);
       setConfigNotice({
         type: 'ok',
-        text: `Reset to default ${data.config.urls.length} GPL landing page URLs.`,
+        text: `Reset to default ${data.config.urls.length} ${
+          showBeaconClarityGclidIp ? 'GPL landing page' : 'PP page'
+        } URLs.`,
       });
     } catch (err) {
       setConfigNotice({
@@ -321,10 +329,10 @@ export function LandingPageWorkspace({
   }
 
   function handleLoadQuickSample() {
-    setUrlsText(QUICK_SAMPLE_URLS.join('\n'));
+    setUrlsText(quickSampleUrls.join('\n'));
     setConfigNotice({
       type: 'ok',
-      text: `Loaded ${QUICK_SAMPLE_URLS.length} sample URLs. Click "Save Configuration" or "Run Automation Now".`,
+      text: `Loaded ${quickSampleUrls.length} sample URLs. Click "Save Configuration" or "Run Automation Now".`,
     });
   }
 
@@ -699,7 +707,7 @@ export function LandingPageWorkspace({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-[#f8fbf9] px-3 py-2 text-xs font-semibold text-[#183829] hover:bg-[#ebf3ee]"
               >
                 <Sparkles className="h-3.5 w-3.5 text-[#0f5132]" />
-                Load Quick 5 URLs
+                Load Quick {quickSampleUrls.length} URLs
               </button>
 
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#cfe0d7] bg-[#f8fbf9] px-3 py-2 text-xs font-semibold text-[#183829] hover:bg-[#ebf3ee]">
@@ -720,7 +728,11 @@ export function LandingPageWorkspace({
             onChange={(e) => setUrlsText(e.target.value)}
             rows={12}
             spellCheck={false}
-            placeholder="https://www.godrejproperties.com/landing-page/pune/residential/godrej-park-world-2/"
+            placeholder={
+              showBeaconClarityGclidIp
+                ? 'https://www.godrejproperties.com/landing-page/pune/residential/godrej-park-world-2/'
+                : 'https://www.godrej-lakesideorchard.com/'
+            }
             className="mt-4 w-full rounded-xl border border-[#d6e2dc] bg-[#f9fbfa] p-3.5 font-mono text-xs leading-relaxed text-[#112219] outline-none transition focus:border-[#0f5132] focus:bg-white focus:ring-2 focus:ring-[#0f5132]/15 sm:text-sm"
           />
 
