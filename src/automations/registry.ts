@@ -4,6 +4,7 @@ import { deploymentSanityCheckPpPagesAutomation } from './deployment-sanity-chec
 import { landingPageAnalysisAutomation } from './landing-page-analysis';
 import { leadFormSubmissionAutomation } from './lead-form-submission';
 import { monotypePageAnalysisAutomation } from './monotype-page-analysis';
+import { monthlyPatchingAutomation } from './monthly-patching';
 import { ppGoLiveCheckAutomation } from './pp-go-live-check';
 import { sslDomainExpiryAutomation } from './ssl-domain-expiry';
 
@@ -26,6 +27,7 @@ const REGISTERED_AUTOMATIONS: Array<AutomationDefinition<any, any, any>> = [
   ppGoLiveCheckAutomation,
   deploymentSanityCheckAutomation,
   deploymentSanityCheckPpPagesAutomation,
+  monthlyPatchingAutomation,
   leadFormSubmissionAutomation,
 ];
 
