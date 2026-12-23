@@ -32,9 +32,12 @@ export function attachTrackingRequestCollector(page: Page): TrackingCollector {
   const htmlSources: string[] = [];
 
   const onRequest = (req: Request): void => {
-    if (requests.length >= 600) return;
+    const url = req.url();
+    const isPriorityTracking =
+      /clarity\.ms|ulvpk6eqzz|c360a|cbcc8cf2|salesforce|googletagmanager|securiti/i.test(url);
+    if (requests.length >= 600 && !isPriorityTracking) return;
     requests.push({
-      url: req.url(),
+      url,
       method: req.method(),
       resourceType: req.resourceType(),
       postData: req.postData() || undefined,
@@ -240,4 +243,65 @@ export async function checkSalesforceBeacon(
     foundInNetwork,
     details,
   };
+}
+
+const COOKIE_CONSENT_SELECTOR = [
+  '.cc-btn.cc-allow',
+  '#acceptAllCookies',
+  "button:has-text('Accept Optional Cookies')",
+  "button:has-text('Accept All Cookies')",
+  "button:has-text('Accept Cookies')",
+  "a:has-text('Accept Optional Cookies')",
+  "a:has-text('Accept All Cookies')",
+].join(', ');
+
+/**
+ * Clicks a visible cookie consent accept button if present (including DOM click fallback
+ * when another overlay modal covers it).
+ */
+export async function acceptCookieConsentIfPresent(page: Page): Promise<boolean> {
+  const btn = page.locator(COOKIE_CONSENT_SELECTOR).first();
+  if (!(await btn.isVisible().catch(() => false))) {
+    return false;
+  }
+  try {
+    await btn.click({ timeout: 2_000 });
+    return true;
+  } catch {
+    return btn
+      .evaluate((node) => {
+        (node as HTMLElement).click();
+        return true;
+      })
+      .catch(() => false);
+  }
+}
+
+/**
+ * Accepts Securiti / cookie consent banners that gate GTM execution in fresh sessions
+ * and waits for Clarity & Salesforce Beacon tags to initialize.
+ */
+export async function ensureTrackingTagsLoaded(
+  page: Page,
+  collector: TrackingCollector,
+  maxWaitMs = 14_000
+): Promise<void> {
+  let consentClicked = false;
+  const deadline = Date.now() + maxWaitMs;
+
+  while (Date.now() < deadline) {
+    if (!consentClicked) {
+      consentClicked = await acceptCookieConsentIfPresent(page);
+    }
+
+    const [clarity, beacon] = await Promise.all([
+      checkMicrosoftClarity(page, collector),
+      checkSalesforceBeacon(page, collector),
+    ]);
+    if (clarity.status === 'Passed' && beacon.status === 'Passed') {
+      return;
+    }
+
+    await page.waitForTimeout(500);
+  }
 }

@@ -5,24 +5,35 @@ function normalize(value: string): string {
   return value.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-async function fieldIdentity(field: Locator): Promise<string> {
+async function fieldIdentityParts(field: Locator): Promise<{ own: string; full: string }> {
   return field.evaluate((node) => {
     const input = node as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
     const id = input.id;
-    const label = id
+    const explicitLabel = id
       ? document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent || ''
       : '';
-    return [
+    // Keep core input attributes separate from wrapper/aria labels so intl-tel-input
+    // aria-labels ("Mobile number, country code +91") don't override txt_mobile.
+    const coreParts = [
       input.getAttribute('name'),
       input.id,
       input.getAttribute('placeholder'),
+    ].filter(Boolean);
+    const extraParts = [
       input.getAttribute('aria-label'),
-      label,
+      explicitLabel,
       input.closest('label')?.textContent,
-    ]
-      .filter(Boolean)
-      .join(' ');
+    ].filter(Boolean);
+    return {
+      own: coreParts.join(' '),
+      full: [...coreParts, ...extraParts].join(' '),
+    };
   });
+}
+
+async function fieldIdentity(field: Locator): Promise<string> {
+  const { full } = await fieldIdentityParts(field);
+  return full;
 }
 
 async function rememberConsentState(
@@ -137,6 +148,17 @@ async function selectFirstRealOption(field: Locator): Promise<boolean> {
   if (!optionValue) return false;
   await field.selectOption(optionValue);
   return true;
+}
+
+function matchKindFromParts(
+  parts: { own: string; full: string },
+  fieldMap: FormFieldMap
+): FieldKind | undefined {
+  if (parts.own.trim()) {
+    const ownMatch = matchKind(parts.own, fieldMap);
+    if (ownMatch) return ownMatch;
+  }
+  return matchKind(parts.full, fieldMap);
 }
 
 function matchKind(identity: string, fieldMap: FormFieldMap): FieldKind | undefined {
@@ -297,8 +319,9 @@ export async function fillLeadForm(
 
   for (let index = 0; index < count; index += 1) {
     const field = fields.nth(index);
-    const identity = await fieldIdentity(field);
-    const kind = matchKind(identity, fieldMap);
+    const parts = await fieldIdentityParts(field);
+    const identity = parts.full;
+    const kind = matchKindFromParts(parts, fieldMap);
     const type = (await field.getAttribute('type')) || '';
 
     if (kind === 'consent' && type === 'checkbox') {
@@ -375,14 +398,17 @@ export async function submitLeadForm(form: Locator): Promise<Locator | undefined
     await submit.scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
     await submit
       .evaluate((node) => {
-        (node as HTMLElement).scrollIntoView({
+        const button = node as HTMLElement;
+        button.scrollIntoView({
           block: 'center',
           inline: 'nearest',
           behavior: 'instant',
         });
+        button.click();
       })
-      .catch(() => undefined);
-    await submit.click({ force: true });
+      .catch(async () => {
+        await submit.click({ force: true }).catch(() => undefined);
+      });
     return submit;
   }
 

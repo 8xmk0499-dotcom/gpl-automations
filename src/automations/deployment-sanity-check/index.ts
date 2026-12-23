@@ -59,6 +59,12 @@ function cleanTargets(rawTargets: unknown): DeploymentSanityTarget[] {
     if (Array.isArray(obj.leadIdParamNames) && obj.leadIdParamNames.length > 0) {
       target.leadIdParamNames = obj.leadIdParamNames.map(String).filter(Boolean);
     }
+    if (typeof obj.includeTrackingChecks === 'boolean') {
+      target.includeTrackingChecks = obj.includeTrackingChecks;
+    }
+    if (typeof obj.includePayloadAndApiChecks === 'boolean') {
+      target.includePayloadAndApiChecks = obj.includePayloadAndApiChecks;
+    }
     cleaned.push(target);
   }
 
@@ -204,6 +210,10 @@ export interface DeploymentSanityAutomationOptions {
   description: string;
   includeTrackingChecks?: boolean;
   includePayloadAndApiChecks?: boolean;
+  exportIncludePayloadAndApi?: boolean;
+  cooldownOnAkamaiBlock?: boolean;
+  pauseAfterEveryN?: number;
+  batchPauseRangeMs?: [number, number];
   defaultConfigData?: {
     targets: unknown;
     testUser: unknown;
@@ -221,6 +231,9 @@ export function createDeploymentSanityAutomation(
   const baseConfig = options.defaultConfigData || defaultConfigJson;
   const includeTrackingChecks = options.includeTrackingChecks !== false;
   const includePayloadAndApiChecks = options.includePayloadAndApiChecks !== false;
+  const cooldownOnAkamaiBlock = Boolean(options.cooldownOnAkamaiBlock);
+  const pauseAfterEveryN = options.pauseAfterEveryN;
+  const batchPauseRangeMs = options.batchPauseRangeMs;
 
   return {
     id: options.id,
@@ -269,7 +282,13 @@ export function createDeploymentSanityAutomation(
         1,
         config.testUser,
         config.fieldMap,
-        { includeTrackingChecks, includePayloadAndApiChecks }
+        {
+          includeTrackingChecks,
+          includePayloadAndApiChecks,
+          cooldownOnAkamaiBlock,
+          pauseAfterEveryN,
+          batchPauseRangeMs,
+        }
       );
       return assembleDeploymentSanityReport(
         results,
@@ -288,7 +307,11 @@ export function createDeploymentSanityAutomation(
     ): Promise<ExportedFile> {
       const baseName = `${options.id}-${report.runId}`;
 
-      const exportOptions = { includePayloadAndApi: includePayloadAndApiChecks };
+      const exportOptions = {
+        includePayloadAndApi:
+          options.exportIncludePayloadAndApi ?? includePayloadAndApiChecks,
+        reportTitle: `${options.name} Report`,
+      };
 
       if (format === 'xlsx') {
         const buffer = await buildDeploymentSanityExcelBuffer(report.results, exportOptions);

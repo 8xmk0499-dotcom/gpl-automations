@@ -219,8 +219,8 @@ export class CtaDetector {
         return entryPoint('onpage', onPageForm, 'On-page lead form was visible');
       }
 
-      const stickyTrigger = await this.findStickyTrigger();
-      if (stickyTrigger) {
+      const stickyTriggers = await this.findStickyTriggers();
+      for (const stickyTrigger of stickyTriggers.slice(0, 3)) {
         await stickyTrigger.click({ force: true }).catch(() => undefined);
         await this.page.waitForTimeout(700);
         const openedForm =
@@ -250,8 +250,8 @@ export class CtaDetector {
   async detectSticky(timeoutMs = 8_000): Promise<EntryPoint | undefined> {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const stickyTrigger = await this.findStickyTrigger();
-      if (stickyTrigger) {
+      const stickyTriggers = await this.findStickyTriggers();
+      for (const stickyTrigger of stickyTriggers.slice(0, 3)) {
         await stickyTrigger.click({ force: true }).catch(() => undefined);
         await this.page.waitForTimeout(700);
         const openedForm = await this.findBestUsableContainer(
@@ -453,10 +453,10 @@ export class CtaDetector {
       .catch(() => false);
   }
 
-  private async findStickyTrigger(): Promise<Locator | undefined> {
+  private async findStickyTriggers(): Promise<Locator[]> {
     const candidates = this.page.locator(stickyTriggerSelector);
     const count = await candidates.count();
-    let best: { locator: Locator; score: number } | undefined;
+    const ranked: Array<{ locator: Locator; score: number }> = [];
 
     for (let index = 0; index < count; index += 1) {
       const candidate = candidates.nth(index);
@@ -485,9 +485,21 @@ export class CtaDetector {
           let value = 0;
           if (/download\s*(e-)?brochure|brochure\s*download|download brochure/.test(text))
             return -1000;
-          if (/enquir|inquir|invite|lead|quote|eoi|book|contact|schedule|visit/.test(text))
-            value += 80;
-          if (/toggle|fixed|sticky|sidebar/.test(text)) value += 40;
+          const hasLeadIntent =
+            /enquir|inquir|invite|lead|quote|eoi|book|contact|schedule|visit/.test(text);
+          if (/menu[-_\s]?toggle|nav(bar)?[-_\s]?toggl|hamburger/.test(text) && !hasLeadIntent) {
+            return -1000;
+          }
+          if (hasLeadIntent) value += 80;
+          if (/fixed|sticky|sidebar/.test(text)) value += 40;
+          if (
+            /toggle/.test(text) &&
+            (hasLeadIntent ||
+              node.hasAttribute('data-bs-toggle') ||
+              node.hasAttribute('data-toggle'))
+          ) {
+            value += 40;
+          }
           if (style.position === 'fixed' || style.position === 'sticky') value += 40;
           if (rect.left <= 140 || rect.right >= window.innerWidth - 140) value += 30;
           if (node.tagName.toLowerCase() === 'a' && node.getAttribute('href')?.match(/^https?:/))
@@ -496,10 +508,11 @@ export class CtaDetector {
         })
         .catch(() => 0);
 
-      if (score >= 50 && (!best || score > best.score)) {
-        best = { locator: candidate, score };
+      if (score >= 50) {
+        ranked.push({ locator: candidate, score });
       }
     }
-    return best?.locator;
+    ranked.sort((a, b) => b.score - a.score);
+    return ranked.map((item) => item.locator);
   }
 }

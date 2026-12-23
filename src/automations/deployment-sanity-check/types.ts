@@ -10,6 +10,8 @@ export interface DeploymentSanityTarget {
   homepageNavForm?: 'Get In Touch' | 'Request Callback';
   property?: string;
   leadIdParamNames?: string[];
+  includeTrackingChecks?: boolean;
+  includePayloadAndApiChecks?: boolean;
 }
 
 export interface DeploymentSanityConfig {

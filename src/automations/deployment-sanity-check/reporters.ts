@@ -47,6 +47,7 @@ export function buildDeploymentSanitySummary(
 
 export interface DeploymentSanityExportOptions {
   includePayloadAndApi?: boolean;
+  reportTitle?: string;
 }
 
 function hasPayloadAndApiData(results: DeploymentSanityResult[]): boolean {
@@ -69,9 +70,13 @@ export async function buildDeploymentSanityExcelBuffer(
   workbook.created = new Date();
   workbook.modified = new Date();
 
-  const worksheet = workbook.addWorksheet('Deployment Sanity Check', {
-    views: [{ state: 'frozen', ySplit: 1 }],
-  });
+  const worksheet = workbook.addWorksheet(
+    (options?.reportTitle || 'Deployment Sanity Check').replace(/[\[\]:*?\/\\]/g, '').slice(0, 31) ||
+      'Deployment Sanity Check',
+    {
+      views: [{ state: 'frozen', ySplit: 1 }],
+    }
+  );
 
   const includeTrackingCols = results.some(
     (r) => r.clarityStatus !== undefined || r.beaconStatus !== undefined
@@ -314,7 +319,7 @@ export function buildDeploymentSanityHtmlString(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Deployment Sanity Check Report</title>
+  <title>${escapeHtml(options?.reportTitle || 'Deployment Sanity Check Report')}</title>
   <style>
     body { margin: 0; font-family: Arial, sans-serif; background: #f4f6fa; color: #172033; }
     header { padding: 24px 28px; background: #ffffff; border-bottom: 1px solid #d8deea; }
@@ -342,7 +347,7 @@ export function buildDeploymentSanityHtmlString(
 </head>
 <body>
   <header>
-    <h1>Deployment Sanity Check Report</h1>
+    <h1>${escapeHtml(options?.reportTitle || 'Deployment Sanity Check Report')}</h1>
     <p>Run ID: ${escapeHtml(runId)} • Generated ${escapeHtml(summary.generatedAt)}. ${
       includeTrackingCols
         ? 'Includes GTM, Microsoft Clarity, Salesforce Beacon, and selected form submission checks.'

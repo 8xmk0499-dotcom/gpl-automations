@@ -1,6 +1,15 @@
 import type { BrowserContext, Page } from 'playwright-core';
 import defaultConfigJson from '../../../data/deployment-sanity-config.json';
 import { formatIstDateTime } from '../../utils/date-format';
+import {
+  AKAMAI_COOLDOWN_MAX_MS,
+  AKAMAI_COOLDOWN_MIN_MS,
+  PP_BATCH_PAUSE_MAX_MS,
+  PP_BATCH_PAUSE_MIN_MS,
+  createAkamaiCooldownController,
+  randomCooldownMs,
+  shouldPauseAfterBatchIndex,
+} from '../../lib/batch-pause';
 import { createDeploymentSanityBrowserContext, launchDeploymentSanityBrowser } from './browser';
 import { extractLeadId, extractSubId } from './lib/id-extractor';
 import { LandingPage } from './lib/landing-page';
@@ -9,9 +18,11 @@ import { formDataFromPayload, validateSubmittedPayload } from './lib/payload-val
 import { waitForPostSubmitOutcome } from './lib/redirect-watcher';
 import type { EntryPoint, FormFieldMap, TestUserPayload } from './lib/types';
 import {
+  acceptCookieConsentIfPresent,
   attachTrackingRequestCollector,
   checkMicrosoftClarity,
   checkSalesforceBeacon,
+  ensureTrackingTagsLoaded,
 } from './lib/tracking-checks';
 import { appendCacheBuster } from './lib/url-helpers';
 import type { DeploymentSanityResult, DeploymentSanityTarget } from './types';
@@ -21,6 +32,10 @@ const defaultLeadIdParams = ['sub_id', 'subid', 'subId', 'sub-id', 'id', 'lead_i
 export interface DeploymentSanityBatchOptions {
   includeTrackingChecks?: boolean;
   includePayloadAndApiChecks?: boolean;
+  cooldownOnAkamaiBlock?: boolean;
+  akamaiCooldownRangeMs?: [number, number];
+  pauseAfterEveryN?: number;
+  batchPauseRangeMs?: [number, number];
 }
 
 type NavPostAttempt = {
@@ -262,6 +277,13 @@ async function pageLooksBlocked(page: Page, status?: number): Promise<boolean> {
     return true;
   }
 
+  if (
+    info.bodyLower.includes('access denied') &&
+    (info.bodyLower.includes('reference #') || info.bodyLower.includes('errors.edgesuite.net'))
+  ) {
+    return true;
+  }
+
   if (info.bodyLength < 1_500 && !info.hasFormOrLeadInput) {
     return /access denied|forbidden|too many requests|unauthorized|temporarily blocked|you have been blocked/i.test(
       info.bodyLower
@@ -380,6 +402,9 @@ async function runGtmCheck(
     const trackingFields =
       includeTrackingChecks && collector
         ? await (async () => {
+            if (!blocked) {
+              await ensureTrackingTagsLoaded(page, collector);
+            }
             const clarity = blocked
               ? {
                   status: 'Failed' as const,
@@ -503,9 +528,15 @@ async function runFormCheck(
       throw new Error(`Page returned HTTP ${pageStatus}.`);
     }
 
+    if (includeTrackingChecks) {
+      await acceptCookieConsentIfPresent(page);
+    }
+
     await page.waitForTimeout(target.homepageNavForm ? 2_000 : 7_000);
 
     if (includeTrackingChecks && collector) {
+      await ensureTrackingTagsLoaded(page, collector);
+
       const clarity = await checkMicrosoftClarity(page, collector);
       clarityStatus = clarity.status;
       clarityDetails = clarity.details;
@@ -526,9 +557,10 @@ async function runFormCheck(
       );
     }
 
-    const popupBeforeSubmit = target.homepageNavForm
-      ? undefined
-      : await landingPage.detectPassiveLeadEntryPoint(1_500);
+    const popupBeforeSubmit =
+      target.homepageNavForm || entryPoint.type === 'popup'
+        ? undefined
+        : await landingPage.detectPassiveLeadEntryPoint(1_500);
     if (popupBeforeSubmit?.type === 'popup') {
       entryPoint = popupBeforeSubmit;
       fillResult = await landingPage.fillLeadForm(entryPoint, fieldMap, activeTestUser);
@@ -637,6 +669,15 @@ async function runFormCheck(
     }
 
     await outcome.page.waitForLoadState('domcontentloaded', { timeout: 3_000 }).catch(() => undefined);
+    if (/(?:modal_api|submit|lead|enquiry)\.php/i.test(outcome.page.url() || outcome.url)) {
+      const processorUrl = outcome.page.url() || outcome.url;
+      await outcome.page
+        .waitForURL((url) => url.href !== processorUrl, {
+          timeout: 10_000,
+          waitUntil: 'domcontentloaded',
+        })
+        .catch(() => undefined);
+    }
     await outcome.page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
 
     const candidateUrls = Array.from(
@@ -687,6 +728,22 @@ async function runFormCheck(
   } catch (err) {
     errorMsg = errorMsg || (err instanceof Error ? err.message : 'Form submission check failed');
   } finally {
+    if (includeTrackingChecks && collector && (clarityStatus === 'Failed' || beaconStatus === 'Failed')) {
+      if (clarityStatus === 'Failed') {
+        const clarity = await checkMicrosoftClarity(page, collector).catch(() => undefined);
+        if (clarity?.status === 'Passed') {
+          clarityStatus = clarity.status;
+          clarityDetails = clarity.details;
+        }
+      }
+      if (beaconStatus === 'Failed') {
+        const beacon = await checkSalesforceBeacon(page, collector).catch(() => undefined);
+        if (beacon?.status === 'Passed') {
+          beaconStatus = beacon.status;
+          beaconDetails = beacon.details;
+        }
+      }
+    }
     collector?.detach();
     await page.close().catch(() => undefined);
   }
@@ -760,33 +817,83 @@ export async function runDeploymentSanityBatch(
 ): Promise<DeploymentSanityResult[]> {
   const includeTrackingChecks = options?.includeTrackingChecks !== false;
   const includePayloadAndApiChecks = options?.includePayloadAndApiChecks !== false;
+  const cooldownOnAkamaiBlock = Boolean(options?.cooldownOnAkamaiBlock);
+  const [minCooldownMs, maxCooldownMs] = options?.akamaiCooldownRangeMs ?? [
+    AKAMAI_COOLDOWN_MIN_MS,
+    AKAMAI_COOLDOWN_MAX_MS,
+  ];
+  const pauseAfterEveryN = options?.pauseAfterEveryN ?? 0;
+  const [minBatchPauseMs, maxBatchPauseMs] = options?.batchPauseRangeMs ?? [
+    PP_BATCH_PAUSE_MIN_MS,
+    PP_BATCH_PAUSE_MAX_MS,
+  ];
   const effectiveUser =
     testUser || (defaultConfigJson.testUser as TestUserPayload);
   const effectiveFieldMap =
     fieldMap || (defaultConfigJson.fieldMap as FormFieldMap);
 
-  const browser = await launchDeploymentSanityBrowser();
-  const context = await createDeploymentSanityBrowserContext(browser);
+  let browser = await launchDeploymentSanityBrowser();
+  let context = await createDeploymentSanityBrowserContext(browser);
 
+  const executeTarget = async (
+    target: DeploymentSanityTarget,
+    srNo: number
+  ): Promise<DeploymentSanityResult> => {
+    const targetTracking =
+      typeof target.includeTrackingChecks === 'boolean'
+        ? target.includeTrackingChecks
+        : includeTrackingChecks;
+    const targetPayloadAndApi =
+      typeof target.includePayloadAndApiChecks === 'boolean'
+        ? target.includePayloadAndApiChecks
+        : includePayloadAndApiChecks;
+
+    if (target.suite === 'GTM') {
+      return runGtmCheck(context, target, srNo, targetTracking);
+    }
+    return runFormCheck(
+      context,
+      target,
+      srNo,
+      effectiveUser,
+      effectiveFieldMap,
+      targetTracking,
+      targetPayloadAndApi
+    );
+  };
+
+  const cooldownController = createAkamaiCooldownController();
   const results: DeploymentSanityResult[] = [];
   try {
     for (let idx = 0; idx < targets.length; idx++) {
       const target = targets[idx];
       const srNo = startSrNo + idx;
-      if (target.suite === 'GTM') {
-        results.push(await runGtmCheck(context, target, srNo, includeTrackingChecks));
-      } else {
-        results.push(
-          await runFormCheck(
-            context,
-            target,
-            srNo,
-            effectiveUser,
-            effectiveFieldMap,
-            includeTrackingChecks,
-            includePayloadAndApiChecks
-          )
-        );
+      let result = await executeTarget(target, srNo);
+
+      if (
+        cooldownOnAkamaiBlock &&
+        target.includeTrackingChecks !== true &&
+        cooldownController.shouldPause(target.url, [result])
+      ) {
+        await context.close().catch(() => undefined);
+        await browser.close().catch(() => undefined);
+        const pauseMs = randomCooldownMs(minCooldownMs, maxCooldownMs);
+        await new Promise((resolve) => setTimeout(resolve, pauseMs));
+        browser = await launchDeploymentSanityBrowser();
+        context = await createDeploymentSanityBrowserContext(browser);
+        result = await executeTarget(target, srNo);
+        cooldownController.recordRetryResult(target.url, [result]);
+      }
+
+      results.push(result);
+
+      if (pauseAfterEveryN > 0 && shouldPauseAfterBatchIndex(idx, targets.length, pauseAfterEveryN)) {
+        await context.close().catch(() => undefined);
+        await browser.close().catch(() => undefined);
+        const batchPauseMs = randomCooldownMs(minBatchPauseMs, maxBatchPauseMs);
+        await new Promise((resolve) => setTimeout(resolve, batchPauseMs));
+        browser = await launchDeploymentSanityBrowser();
+        context = await createDeploymentSanityBrowserContext(browser);
       }
     }
   } finally {
