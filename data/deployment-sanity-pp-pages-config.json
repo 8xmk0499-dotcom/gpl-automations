@@ -1,22 +1,64 @@
 {
   "targets": [
     {
-      "id": "pp-godrej-aveline",
+      "id": "pp-samaris-godrej-in",
       "suite": "Forms",
-      "name": "Godrej Aveline",
-      "url": "https://www.godrejaveline.com"
+      "name": "Samaris Godrej (.in)",
+      "url": "https://samarisgodrej.in/"
     },
     {
-      "id": "pp-godrej-brooklyn-avenue",
+      "id": "pp-godrej-woods-thanisandra",
       "suite": "Forms",
-      "name": "Godrej Brooklyn Avenue",
-      "url": "https://www.godrej-brooklynavenue.com/"
+      "name": "Godrej Woods Thanisandra",
+      "url": "https://www.godrejwoodsthanisandra.co.in/"
     },
     {
-      "id": "pp-godrej-lakeside-orchard",
+      "id": "pp-godrej-verano-in",
       "suite": "Forms",
-      "name": "Godrej Lakeside Orchard",
-      "url": "https://www.godrej-lakesideorchard.com/"
+      "name": "Godrej Verano (.in)",
+      "url": "https://godrejverano.in/"
+    },
+    {
+      "id": "pp-godrej-verano-com",
+      "suite": "Forms",
+      "name": "Godrej Verano (.com)",
+      "url": "https://godrejverano.com/"
+    },
+    {
+      "id": "pp-godrej-regent-park",
+      "suite": "Forms",
+      "name": "Godrej Regent Park",
+      "url": "https://www.godrejregentpark.com/"
+    },
+    {
+      "id": "pp-godrej-properties-noida",
+      "suite": "Forms",
+      "name": "Godrej Properties Noida",
+      "url": "https://godrejpropertiesnoida.in/"
+    },
+    {
+      "id": "pp-godrej-properties-kolkata",
+      "suite": "Forms",
+      "name": "Godrej Properties Kolkata",
+      "url": "https://godrejpropertiesinkolkata.com/"
+    },
+    {
+      "id": "pp-godrej-parkshire",
+      "suite": "Forms",
+      "name": "Godrej Parkshire",
+      "url": "https://www.godrejparkshire.com/"
+    },
+    {
+      "id": "pp-godrej-florenne",
+      "suite": "Forms",
+      "name": "Godrej Florenne",
+      "url": "https://www.godrejflorenne.com/"
+    },
+    {
+      "id": "pp-godrej-delhi",
+      "suite": "Forms",
+      "name": "Godrej Delhi",
+      "url": "https://godrejdelhi.in/"
     },
     {
       "id": "pp-godrej-chennai",
@@ -25,10 +67,208 @@
       "url": "https://www.godrejchennai.co.in/"
     },
     {
+      "id": "pp-godrej-aveline",
+      "suite": "Forms",
+      "name": "Godrej Aveline",
+      "url": "https://www.godrejaveline.com/"
+    },
+    {
+      "id": "pp-godrej-arden-panipat",
+      "suite": "Forms",
+      "name": "Godrej Arden & Panipat",
+      "url": "https://godrejardenandpanipat.com/"
+    },
+    {
+      "id": "pp-godrej-dash-verano-in",
+      "suite": "Forms",
+      "name": "Godrej-Verano (.in)",
+      "url": "https://godrej-verano.in/"
+    },
+    {
+      "id": "pp-godrej-dash-verano-com",
+      "suite": "Forms",
+      "name": "Godrej-Verano (.com)",
+      "url": "https://godrej-verano.com/"
+    },
+    {
+      "id": "pp-godrej-vanantara-bannerghatta",
+      "suite": "Forms",
+      "name": "Godrej Vanantara Bannerghatta",
+      "url": "https://www.godrej-vanantarabannerghatta.com/"
+    },
+    {
+      "id": "pp-godrej-samaris-co-in",
+      "suite": "Forms",
+      "name": "Godrej Samaris (.co.in)",
+      "url": "https://godrej-samaris.co.in/"
+    },
+    {
+      "id": "pp-godrej-residencescrown",
+      "suite": "Forms",
+      "name": "Godrej Residences Crown (residencescrown.com)",
+      "url": "https://godrej-residencescrown.com/"
+    },
+    {
+      "id": "pp-godrej-residences-crown",
+      "suite": "Forms",
+      "name": "Godrej Residences Crown (residences-crown.com)",
+      "url": "https://godrej-residences-crown.com/"
+    },
+    {
+      "id": "pp-godrej-lakeside-orchard",
+      "suite": "Forms",
+      "name": "Godrej Lakeside Orchard",
+      "url": "https://www.godrej-lakesideorchard.com/"
+    },
+    {
+      "id": "pp-godrej-crown-residences-in",
+      "suite": "Forms",
+      "name": "Godrej Crown Residences (.in)",
+      "url": "https://godrej-crown-residences.in/"
+    },
+    {
+      "id": "pp-godrej-brooklyn-avenue",
+      "suite": "Forms",
+      "name": "Godrej Brooklyn Avenue",
+      "url": "https://www.godrej-brooklynavenue.com/"
+    },
+    {
       "id": "pp-azure-godrej",
       "suite": "Forms",
       "name": "Azure Godrej",
       "url": "https://www.azuregodrej.com/"
+    },
+    {
+      "id": "pp-samaris-godrej-2",
+      "suite": "Forms",
+      "name": "Samaris Godrej /2",
+      "url": "https://samaris-godrej.com/2/"
+    },
+    {
+      "id": "pp-samaris-godrej-3",
+      "suite": "Forms",
+      "name": "Samaris Godrej /3",
+      "url": "https://samaris-godrej.com/3/"
+    },
+    {
+      "id": "pp-samaris-godrej-4",
+      "suite": "Forms",
+      "name": "Samaris Godrej /4",
+      "url": "https://samaris-godrej.com/4/"
+    },
+    {
+      "id": "pp-godrej-properties-ncr",
+      "suite": "Forms",
+      "name": "Godrej Properties NCR",
+      "url": "https://godrejpropertiesncr.in/"
+    },
+    {
+      "id": "pp-godrej-south-estate",
+      "suite": "Forms",
+      "name": "Godrej South Estate (NCR)",
+      "url": "https://godrejpropertiesncr.in/godrej-south-estate/"
+    },
+    {
+      "id": "pp-godrej-neopolis",
+      "suite": "Forms",
+      "name": "Godrej Neopolis",
+      "url": "https://www.godrej-neopolis.co.in/"
+    },
+    {
+      "id": "pp-godrej-epoque",
+      "suite": "Forms",
+      "name": "Godrej Epoque",
+      "url": "https://www.godrejepoque.com/"
+    },
+    {
+      "id": "pp-godrej-whitefield",
+      "suite": "Forms",
+      "name": "Godrej Whitefield",
+      "url": "https://www.godrej-whitefield.co.in/"
+    },
+    {
+      "id": "pp-gpl-in-bangalore",
+      "suite": "Forms",
+      "name": "GPL in Bangalore",
+      "url": "https://www.gplinbangalore.com/"
+    },
+    {
+      "id": "pp-godrej-brookstead-estate",
+      "suite": "Forms",
+      "name": "Godrej Brookstead Estate",
+      "url": "https://www.godrejbrooksteadestate.com/"
+    },
+    {
+      "id": "pp-godrej-regal-pavilion-hyderabad",
+      "suite": "Forms",
+      "name": "Godrej Regal Pavilion Hyderabad",
+      "url": "https://www.godrej-regal-pavilion-hyderabad.com/"
+    },
+    {
+      "id": "pp-godrej-south-estate-rtm",
+      "suite": "Forms",
+      "name": "Godrej South Estate Ready To Move",
+      "url": "https://godrejpropertiesncr.in/ready-to-move-in/godrej-south-estate/"
+    },
+    {
+      "id": "pp-godrej-verano-2",
+      "suite": "Forms",
+      "name": "Godrej Verano /2",
+      "url": "https://godrejverano.in/2/"
+    },
+    {
+      "id": "pp-godrej-villa-in-bangalore",
+      "suite": "Forms",
+      "name": "Godrej Villa in Bangalore",
+      "url": "https://godrejvillainbangalore.com/"
+    },
+    {
+      "id": "pp-msr-city-godrej",
+      "suite": "Forms",
+      "name": "MSR City Godrej",
+      "url": "https://www.msrcitygodrej.com/"
+    },
+    {
+      "id": "pp-samaris-godrej-5",
+      "suite": "Forms",
+      "name": "Samaris Godrej /5",
+      "url": "https://www.samaris-godrej.com/5/"
+    },
+    {
+      "id": "pp-godrej-properties-ncr-gbc",
+      "suite": "Forms",
+      "name": "Godrej Properties NCR GBC",
+      "url": "https://godrejpropertiesncr.in/gbc/"
+    },
+    {
+      "id": "pp-godrej-golf-reserve-noida",
+      "suite": "Forms",
+      "name": "Godrej Golf Reserve (Noida)",
+      "url": "https://godrejpropertiesnoida.in/godrej-golf-reserve/"
+    },
+    {
+      "id": "pp-godrej-golf-reserve-2-noida",
+      "suite": "Forms",
+      "name": "Godrej Golf Reserve 2 (Noida)",
+      "url": "https://godrejpropertiesnoida.in/godrej-golf-reserve-2/"
+    },
+    {
+      "id": "pp-the-godrej-golf-reserve-com",
+      "suite": "Forms",
+      "name": "The Godrej Golf Reserve (.com)",
+      "url": "https://www.thegodrejgolfreserve.com/"
+    },
+    {
+      "id": "pp-godrej-golf-reserve-noida-in",
+      "suite": "Forms",
+      "name": "Godrej Golf Reserve Noida (.in)",
+      "url": "https://www.godrejgolfreservenoida.in/"
+    },
+    {
+      "id": "pp-the-godrej-golf-reserve-in",
+      "suite": "Forms",
+      "name": "The Godrej Golf Reserve (.in)",
+      "url": "https://www.thegodrejgolfreserve.in/"
     }
   ],
   "testUser": {
