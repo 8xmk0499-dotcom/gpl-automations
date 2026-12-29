@@ -635,7 +635,15 @@ async function runFormCheck(
     }
 
     if (includePayloadAndApiChecks) {
-      const firstCapture = captures[0];
+      const apiPath = process.env.ENQUIRY_API_PATH || '/api/enquiry';
+      const firstCapture =
+        captures.find(
+          (c) =>
+            c.response.url().includes(apiPath) &&
+            (c.responseBodyText || '').trim().length > 0
+        ) ||
+        captures.find((c) => (c.responseBodyText || '').trim().length > 0) ||
+        captures[0];
       apiStatus = firstCapture?.responseStatus;
       if (firstCapture) {
         payloadData = firstCapture.requestPayload;

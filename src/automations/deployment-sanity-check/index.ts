@@ -9,6 +9,7 @@ import {
 } from '../../lib/automations/types';
 import { formatIstDateTime, formatIstFileTimestamp } from '../../utils/date-format';
 import type { FormFieldMap, TestUserPayload } from './lib/types';
+import { normalizeCanonicalSanityUrl } from './lib/url-helpers';
 import {
   buildDeploymentSanityCsvString,
   buildDeploymentSanityExcelBuffer,
@@ -31,9 +32,10 @@ function cleanTargets(rawTargets: unknown): DeploymentSanityTarget[] {
     const item = rawTargets[i];
     if (!item || typeof item !== 'object') continue;
     const obj = item as Partial<DeploymentSanityTarget>;
-    const url = typeof obj.url === 'string' ? obj.url.trim() : '';
+    const rawUrl = typeof obj.url === 'string' ? obj.url.trim() : '';
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) continue;
+    const url = normalizeCanonicalSanityUrl(rawUrl);
     const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-    if (!url || !/^https?:\/\//i.test(url)) continue;
 
     const suite = obj.suite === 'GTM' ? 'GTM' : 'Forms';
     const id =
