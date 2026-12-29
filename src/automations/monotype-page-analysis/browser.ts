@@ -83,7 +83,6 @@ export async function createMonotypeBrowserContext(browser: Browser): Promise<Br
       'Sec-Ch-Ua': '"Chromium";v="131", "Not;A=Brand";v="24", "Google Chrome";v="131"',
       'Sec-Ch-Ua-Mobile': '?0',
       'Sec-Ch-Ua-Platform': '"Windows"',
-      'Upgrade-Insecure-Requests': '1',
     },
   });
 }
