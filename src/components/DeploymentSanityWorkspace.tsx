@@ -30,6 +30,16 @@ import type {
   SavedReportMeta,
   StorageMode,
 } from '../lib/automations/types';
+import {
+  PP_BATCH_PAUSE_MAX_MS,
+  PP_BATCH_PAUSE_MIN_MS,
+  PP_BATCH_PAUSE_SIZE,
+  createAkamaiCooldownController,
+  formatCountdownMs,
+  randomCooldownMs,
+  shouldPauseAfterBatchIndex,
+  waitWithCountdown,
+} from '../lib/batch-pause';
 import { DeploymentSanityReportView } from './DeploymentSanityReportView';
 import { StorageNoticeBanner } from './StorageBanner';
 
@@ -148,6 +158,31 @@ export function DeploymentSanityWorkspace({
     const startedAt = new Date().toISOString();
     const collectedResults: DeploymentSanityResult[] = [];
 
+    const runSingleTarget = async (
+      target: DeploymentSanityTarget,
+      srNo: number
+    ): Promise<DeploymentSanityResult[]> => {
+      const batchRes = await fetch(`${apiBase}/run-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targets: [target],
+          testUser,
+          startSrNo: srNo,
+        }),
+      });
+
+      if (!batchRes.ok) {
+        const errData = (await batchRes.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || `Check ${srNo} (${target.name}) failed`);
+      }
+
+      const batchData = (await batchRes.json()) as { results: DeploymentSanityResult[] };
+      return batchData.results;
+    };
+
+    const cooldownController = createAkamaiCooldownController();
+
     try {
       for (let i = 0; i < validTargets.length; i++) {
         if (stopRequestedRef.current) break;
@@ -156,24 +191,48 @@ export function DeploymentSanityWorkspace({
         const srNo = i + 1;
         setProgressText(`Running ${srNo}/${validTargets.length}: ${target.name}...`);
 
-        const batchRes = await fetch(`${apiBase}/run-batch`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            targets: [target],
-            testUser,
-            startSrNo: srNo,
-          }),
-        });
+        let targetResults = await runSingleTarget(target, srNo);
 
-        if (!batchRes.ok) {
-          const errData = (await batchRes.json().catch(() => ({}))) as { error?: string };
-          throw new Error(errData.error || `Check ${srNo} (${target.name}) failed`);
+        const targetAllowsCooldown =
+          automationId === 'monthly-patching' && target.includeTrackingChecks !== true;
+
+        if (targetAllowsCooldown && cooldownController.shouldPause(target.url, targetResults)) {
+          const pauseMs = randomCooldownMs();
+          const completed = await waitWithCountdown(
+            pauseMs,
+            (remainingMs) =>
+              setProgressText(
+                `Akamai blocker detected on ${target.name} — cooling down ${formatCountdownMs(remainingMs)} before retrying...`
+              ),
+            () => stopRequestedRef.current
+          );
+          if (!completed) {
+            collectedResults.push(...targetResults);
+            break;
+          }
+          setProgressText(`Retrying ${srNo}/${validTargets.length}: ${target.name}...`);
+          targetResults = await runSingleTarget(target, srNo);
+          cooldownController.recordRetryResult(target.url, targetResults);
         }
 
-        const batchData = (await batchRes.json()) as { results: DeploymentSanityResult[] };
-        collectedResults.push(...batchData.results);
+        collectedResults.push(...targetResults);
         setProgressPct(Math.min(92, Math.round((srNo / validTargets.length) * 90)));
+
+        if (
+          automationId === 'deployment-sanity-check-pp-pages' &&
+          shouldPauseAfterBatchIndex(i, validTargets.length, PP_BATCH_PAUSE_SIZE)
+        ) {
+          const batchPauseMs = randomCooldownMs(PP_BATCH_PAUSE_MIN_MS, PP_BATCH_PAUSE_MAX_MS);
+          const completed = await waitWithCountdown(
+            batchPauseMs,
+            (remainingMs) =>
+              setProgressText(
+                `Completed ${srNo}/${validTargets.length} URLs — pausing ${formatCountdownMs(remainingMs)} (8–11 min cooldown after 5 URLs) before next batch...`
+              ),
+            () => stopRequestedRef.current
+          );
+          if (!completed) break;
+        }
       }
 
       if (collectedResults.length === 0) {

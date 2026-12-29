@@ -21,6 +21,16 @@ import {
 } from '../lib/automations/types';
 import { expandLeadFormTargets } from '../automations/lead-form-submission/targets';
 import type { LeadFormSettings } from '../automations/lead-form-submission/types';
+import {
+  PP_BATCH_PAUSE_MAX_MS,
+  PP_BATCH_PAUSE_MIN_MS,
+  PP_BATCH_PAUSE_SIZE,
+  createAkamaiCooldownController,
+  formatCountdownMs,
+  randomCooldownMs,
+  shouldPauseAfterBatchIndex,
+  waitWithCountdown,
+} from '../lib/batch-pause';
 import { AutomationIcon } from './AutomationIcon';
 import { StorageNoticeBanner } from './StorageBanner';
 
@@ -60,7 +70,8 @@ export function DashboardClient({
     try {
       if (
         automationId === 'deployment-sanity-check' ||
-        automationId === 'deployment-sanity-check-pp-pages'
+        automationId === 'deployment-sanity-check-pp-pages' ||
+        automationId === 'monthly-patching'
       ) {
         const cfgRes = await fetch(`/api/automations/${encodeURIComponent(automationId)}/config`, {
           cache: 'no-store',
@@ -68,7 +79,13 @@ export function DashboardClient({
         if (!cfgRes.ok) throw new Error('Failed to load deployment sanity configuration');
         const cfgData = (await cfgRes.json()) as {
           config: {
-            targets: Array<{ id: string; suite: string; name: string; url: string }>;
+            targets: Array<{
+              id: string;
+              suite: string;
+              name: string;
+              url: string;
+              includeTrackingChecks?: boolean;
+            }>;
             testUser: Record<string, unknown>;
           };
         };
@@ -77,11 +94,16 @@ export function DashboardClient({
         const startedAt = new Date().toISOString();
         const collected: unknown[] = [];
 
-        for (let i = 0; i < targets.length; i++) {
-          const target = targets[i];
-          const srNo = i + 1;
-          setRunProgress(`Running ${srNo}/${targets.length}: ${target.name}...`);
-
+        const runSingleTarget = async (
+          target: {
+            id: string;
+            suite: string;
+            name: string;
+            url: string;
+            includeTrackingChecks?: boolean;
+          },
+          srNo: number
+        ) => {
           const batchRes = await fetch(
             `/api/automations/${encodeURIComponent(automationId)}/run-batch`,
             {
@@ -97,8 +119,49 @@ export function DashboardClient({
           if (!batchRes.ok) {
             throw new Error(`Check ${srNo} (${target.name}) failed`);
           }
-          const batchJson = (await batchRes.json()) as { results: unknown[] };
-          collected.push(...batchJson.results);
+          const batchJson = (await batchRes.json()) as {
+            results: Array<{ status?: string; httpStatus?: number; error?: string; details?: string }>;
+          };
+          return batchJson.results;
+        };
+
+        const cooldownController = createAkamaiCooldownController();
+
+        for (let i = 0; i < targets.length; i++) {
+          const target = targets[i];
+          const srNo = i + 1;
+          setRunProgress(`Running ${srNo}/${targets.length}: ${target.name}...`);
+
+          let targetResults = await runSingleTarget(target, srNo);
+
+          const targetAllowsCooldown =
+            automationId === 'monthly-patching' && target.includeTrackingChecks !== true;
+
+          if (targetAllowsCooldown && cooldownController.shouldPause(target.url, targetResults)) {
+            const pauseMs = randomCooldownMs();
+            await waitWithCountdown(pauseMs, (remainingMs) =>
+              setRunProgress(
+                `Akamai blocker detected on ${target.name} — cooling down ${formatCountdownMs(remainingMs)} before retrying...`
+              )
+            );
+            setRunProgress(`Retrying ${srNo}/${targets.length}: ${target.name}...`);
+            targetResults = await runSingleTarget(target, srNo);
+            cooldownController.recordRetryResult(target.url, targetResults);
+          }
+
+          collected.push(...targetResults);
+
+          if (
+            automationId === 'deployment-sanity-check-pp-pages' &&
+            shouldPauseAfterBatchIndex(i, targets.length, PP_BATCH_PAUSE_SIZE)
+          ) {
+            const batchPauseMs = randomCooldownMs(PP_BATCH_PAUSE_MIN_MS, PP_BATCH_PAUSE_MAX_MS);
+            await waitWithCountdown(batchPauseMs, (remainingMs) =>
+              setRunProgress(
+                `Completed ${srNo}/${targets.length} URLs — pausing ${formatCountdownMs(remainingMs)} (8–11 min cooldown after 5 URLs) before next batch...`
+              )
+            );
+          }
         }
 
         setRunProgress('Saving timestamped report...');
