@@ -86,7 +86,8 @@ export default async function AutomationPage({
     >(automation.id);
     if (
       automation.id === 'deployment-sanity-check' ||
-      automation.id === 'deployment-sanity-check-pp-pages'
+      automation.id === 'deployment-sanity-check-pp-pages' ||
+      automation.id === 'monthly-patching'
     ) {
       if (savedCfg && 'targets' in savedCfg && Array.isArray(savedCfg.targets)) {
         deploymentSanityConfig = savedCfg;
@@ -130,7 +131,8 @@ export default async function AutomationPage({
 
   if (
     (automation.id === 'deployment-sanity-check' ||
-      automation.id === 'deployment-sanity-check-pp-pages') &&
+      automation.id === 'deployment-sanity-check-pp-pages' ||
+      automation.id === 'monthly-patching') &&
     !deploymentSanityConfig
   ) {
     deploymentSanityConfig = (await automation.getDefaultConfig()) as DeploymentSanityConfig;
@@ -158,7 +160,8 @@ export default async function AutomationPage({
           requestedRunId={runId}
         />
       ) : (automation.id === 'deployment-sanity-check' ||
-          automation.id === 'deployment-sanity-check-pp-pages') &&
+          automation.id === 'deployment-sanity-check-pp-pages' ||
+          automation.id === 'monthly-patching') &&
         deploymentSanityConfig ? (
         <DeploymentSanityWorkspace
           automationId={automation.id}
